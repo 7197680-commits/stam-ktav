@@ -1,0 +1,241 @@
+// השוואת אות אחת ללוח צורת האותיות. הכל בתוך הדפדפן, בלי אינטרנט.
+// האות שלך מונחת מעל האות מהלוח, על אותן 9 משבצות, ונמדדים: עובי הגג, עובי המושב, גובה החלל,
+// רוחב האות, עובי הקווים, אורך הירידה, ואיפה חסר או מיותר דיו בכל משבצת.
+window.StamCompare = (function () {
+  const U = 14; // נקודות לע״ק אחד במסכות של הלוח
+  const DESC = ['ך', 'ן', 'ף', 'ץ', 'ק'];
+  const refCache = {};
+
+  function ref(ch) {
+    if (refCache[ch]) return refCache[ch];
+    const r = window.STAM_REF[ch]; if (!r) return null;
+    const bin = atob(r.b); const m = new Uint8Array(r.w * r.h);
+    for (let i = 0; i < m.length; i++) m[i] = (bin.charCodeAt(i >> 3) >> (7 - (i & 7))) & 1;
+    return (refCache[ch] = { w: r.w, h: r.h, X: r.X, Y: r.Y, m });
+  }
+
+  // תיבה, ראש הגוף (בלי תגין וצוואר) וקצה ימין
+  function frame(m, w, h, Y0hint) {
+    let x0 = w, x1 = -1, y0 = h, y1 = -1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (m[y * w + x]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0) return null;
+    const need = (x1 - x0 + 1) * 0.35;
+    let top = y0;
+    for (; top < y1; top++) { let n = 0; for (let x = x0; x <= x1; x++) n += m[top * w + x]; if (n >= need) break; }
+    let bx0 = w, bx1 = -1;
+    for (let y = top; y <= y1; y++) for (let x = x0; x <= x1; x++) if (m[y * w + x]) { if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; }
+    return { x0: bx0, x1: bx1, top, bottom: y1, W: bx1 - bx0 + 1, H: y1 - top + 1 };
+  }
+
+  function loadImage(file) {
+    return new Promise((res, rej) => { const u = URL.createObjectURL(file); const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('לא הצלחתי לפתוח את התמונה')); i.src = u; });
+  }
+
+  // מוצאים את האות בצילום
+  function extract(img, opt) {
+    const k = Math.min(1, 800 / Math.max(img.width, img.height));
+    const W = Math.round(img.width * k), H = Math.round(img.height * k);
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const cx = cv.getContext('2d'); cx.drawImage(img, 0, 0, W, H);
+    const d = cx.getImageData(0, 0, W, H).data;
+    const g = new Float32Array(W * H); const hist = new Array(256).fill(0);
+    for (let i = 0; i < W * H; i++) { const v = 0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2]; g[i] = v; hist[v | 0]++; }
+    // אוטסו
+    let sum = 0; for (let t = 0; t < 256; t++) sum += t * hist[t];
+    let sB = 0, wB = 0, best = 0, thr = 128;
+    for (let t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; const wF = W * H - wB; if (!wF) break; sB += t * hist[t]; const v = wB * wF * (sB / wB - (sum - sB) / wF) ** 2; if (v > best) { best = v; thr = t; } }
+    // ממוצע מקומי, כדי שצל או אור לא אחיד לא יפריעו
+    const ii = new Float64Array((W + 1) * (H + 1));
+    for (let y = 0; y < H; y++) { let row = 0; for (let x = 0; x < W; x++) { row += g[y * W + x]; ii[(y + 1) * (W + 1) + x + 1] = ii[y * (W + 1) + x + 1] + row; } }
+    const r = Math.max(15, Math.round(Math.min(W, H) / 6));
+    const m = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const a = Math.max(0, x - r), b = Math.max(0, y - r), c = Math.min(W, x + r + 1), e = Math.min(H, y + r + 1);
+      const mean = (ii[e * (W + 1) + c] - ii[b * (W + 1) + c] - ii[e * (W + 1) + a] + ii[b * (W + 1) + a]) / ((c - a) * (e - b));
+      const v = g[y * W + x];
+      m[y * W + x] = v < mean * 0.62 && v < thr + 10 ? 1 : 0;
+    }
+    // רכיבים
+    const lab = new Int32Array(W * H); const comps = []; const st = [];
+    for (let i = 0; i < W * H; i++) {
+      if (!m[i] || lab[i]) continue;
+      const id = comps.length + 1; lab[i] = id; st.push(i);
+      let n = 0, x0 = W, y0 = H, x1 = 0, y1 = 0, sx = 0, sy = 0;
+      while (st.length) {
+        const p = st.pop(), px = p % W, py = (p / W) | 0; n++; sx += px; sy += py;
+        if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const qx = px + dx, qy = py + dy; if (qx < 0 || qy < 0 || qx >= W || qy >= H) continue;
+          const q = qy * W + qx; if (m[q] && !lab[q]) { lab[q] = id; st.push(q); }
+        }
+      }
+      comps.push({ id, n, x0, y0, x1, y1, cx: sx / n, cy: sy / n });
+    }
+    const big = comps.filter(c => c.n > W * H * 0.001 && !((c.x1 - c.x0) > W * 0.9 || (c.y1 - c.y0) > H * 0.95));
+    if (!big.length) throw new Error('לא מצאתי אות בתמונה. צלם אות אחת מקרוב, על רקע בהיר.');
+    let main;
+    if (opt && opt.point) {
+      // האות שנגעת בה: הרכיב שמתחת לאצבע, או הקרוב אליה
+      const px = opt.point.x * W, py = opt.point.y * H;
+      const dist = c => Math.hypot(Math.max(c.x0 - px, 0, px - c.x1), Math.max(c.y0 - py, 0, py - c.y1));
+      const under = lab[Math.round(py) * W + Math.round(px)];
+      main = big.find(c => c.id === under) || big.slice().sort((p, q) => dist(p) - dist(q) || q.n - p.n)[0];
+    } else {
+      const md = Math.hypot(W / 2, H / 2);
+      big.forEach(c => { c.score = c.n * Math.pow(1 - Math.hypot(c.cx - W / 2, c.cy - H / 2) / md, 2); });
+      main = big.sort((a, b) => b.score - a.score)[0];
+    }
+    const mh = main.y1 - main.y0 + 1, mw = main.x1 - main.x0 + 1;
+    const keep = new Set([main.id]);
+    // חלקים של אותה אות (רגל של ה׳ או ק׳, תגין): רק מה שיושב בתוך רוחב האות, לא חתיכות של שכנות
+    for (const c of comps) {
+      if (c === main || c.n < main.n * 0.004) continue;
+      const cw = c.x1 - c.x0 + 1;
+      const ov = Math.max(0, Math.min(c.x1, main.x1 + mw * 0.06) - Math.max(c.x0, main.x0 - mw * 0.06) + 1) / cw;
+      const inX = c.cx >= main.x0 - mw * 0.04 && c.cx <= main.x1 + mw * 0.04 && ov >= 0.75;
+      const inY = c.y1 >= main.y0 && c.y0 <= main.y1 - mh * 0.1;
+      const tag = c.y1 >= main.y0 - mh * 0.7 && c.y1 <= main.y0 + mh * 0.1 && c.n < main.n * 0.25;
+      if (inX && (inY || tag) && c.n < main.n * 1.2) keep.add(c.id);
+    }
+    // סף שני, בתוך האות בלבד: באמצע בין צבע הדיו לצבע הקלף, כדי שהעובי יימדד נכון גם בצילום מטושטש
+    let kx0 = W, ky0 = H, kx1 = 0, ky1 = 0; const inkV = [];
+    for (const c of comps) if (keep.has(c.id)) { kx0 = Math.min(kx0, c.x0); ky0 = Math.min(ky0, c.y0); kx1 = Math.max(kx1, c.x1); ky1 = Math.max(ky1, c.y1); }
+    for (let i = 0; i < W * H; i++) if (lab[i] && keep.has(lab[i])) inkV.push(g[i]);
+    inkV.sort((p, q) => p - q);
+    const ink = inkV[Math.floor(inkV.length * 0.2)] || 0;
+    const pad = Math.round(Math.max(mw, mh) * 0.08);
+    const ex0 = Math.max(0, kx0 - pad), ey0 = Math.max(0, ky0 - pad), ex1 = Math.min(W - 1, kx1 + pad), ey1 = Math.min(H - 1, ky1 + pad);
+    const papV = []; for (let y = ey0; y <= ey1; y++) for (let x = ex0; x <= ex1; x++) if (!m[y * W + x]) papV.push(g[y * W + x]);
+    papV.sort((p, q) => p - q);
+    const paper = papV[Math.floor(papV.length * 0.6)] || 255;
+    const T2 = ink + 0.5 * (paper - ink);
+    const um = new Uint8Array(W * H); const st2 = [];
+    for (let i = 0; i < W * H; i++) if (lab[i] && keep.has(lab[i])) { um[i] = 1; st2.push(i); }
+    while (st2.length) {
+      const p = st2.pop(), px = p % W, py = (p / W) | 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const qx = px + dx, qy = py + dy; if (qx < ex0 || qy < ey0 || qx > ex1 || qy > ey1) continue;
+        const q = qy * W + qx; if (!um[q] && g[q] < T2 && !(lab[q] && !keep.has(lab[q]))) { um[q] = 1; st2.push(q); }
+      }
+    }
+    return { canvas: cv, W, H, m: um };
+  }
+
+  // מדידות על מסכה במסגרת של הלוח
+  function measure(m, R) {
+    const { w, h, X, Y } = R; const at = (x, y) => (x >= 0 && y >= 0 && x < w && y < h) ? m[(y | 0) * w + (x | 0)] : 0;
+    const runV = (x, y) => { if (!at(x, y)) return null; let a = y, b = y; while (at(x, a - 1)) a--; while (at(x, b + 1)) b++; return [a, b]; };
+    const near = (x, y, lim) => { for (let d = 0; d <= lim; d++) { if (at(x, y - d)) return y - d; if (at(x, y + d)) return y + d; } return null; };
+    return { at, runV, near };
+  }
+
+  function features(refM, userM, R, ch) {
+    const { w, X, Y } = R;
+    const A = measure(refM, R), B = measure(userM, R);
+    const out = {};
+    const midTop = (Y[0] + Y[1]) / 2, midBot = (Y[2] + Y[3]) / 2;
+    const cols = []; for (let x = Math.ceil(X[0]); x <= Math.floor(X[3]); x++) cols.push(x);
+    const med = a => { if (!a.length) return null; const s = [...a].sort((p, q) => p - q); return s[s.length >> 1]; };
+    const thick = (M, x, y, lim) => { const yy = M.near(x, y, lim); if (yy == null) return 0; const r = M.runV(x, yy); return r[1] - r[0] + 1; };
+    // גג
+    const roofCols = cols.filter(x => { const r = A.runV(x, midTop); return r && r[1] - r[0] + 1 >= (Y[1] - Y[0]) * 0.7; });
+    if (roofCols.length >= U) out.roof = { ref: med(roofCols.map(x => thick(A, x, midTop, 0))) / U, user: med(roofCols.map(x => thick(B, x, midTop, (Y[1] - Y[0]) * 0.6))) / U };
+    // מושב
+    const baseCols = cols.filter(x => { const r = A.runV(x, midBot); return r && r[1] - r[0] + 1 >= (Y[3] - Y[2]) * 0.7; });
+    if (baseCols.length >= U) out.base = { ref: med(baseCols.map(x => thick(A, x, midBot, 0))) / U, user: med(baseCols.map(x => thick(B, x, midBot, (Y[3] - Y[2]) * 0.6))) / U };
+    // חלל: בין הגג למושב
+    const both = roofCols.filter(x => baseCols.includes(x));
+    if (both.length >= U * 0.5) {
+      const gapOf = (M, x, lim) => { const t = M.near(x, midTop, lim), b = M.near(x, midBot, lim); if (t == null || b == null) return null; const r1 = M.runV(x, t), r2 = M.runV(x, b); if (r1[0] === r2[0]) return 0; return Math.max(0, r2[0] - r1[1] - 1); };
+      const gr = both.map(x => gapOf(A, x, 0)).filter(v => v != null), gu = both.map(x => gapOf(B, x, U)).filter(v => v != null);
+      if (gr.length && gu.length) out.gap = { ref: med(gr) / U, user: med(gu) / U };
+    }
+    // רוחב
+    const widthOf = M => { let a = 1e9, b = -1; for (let y = Math.ceil(Y[0]); y <= Math.floor(Y[3]); y++) for (let x = 0; x < w; x++) if (M.at(x, y)) { if (x < a) a = x; if (x > b) b = x; } return b < 0 ? 0 : (b - a + 1) / U; };
+    out.width = { ref: widthOf(A), user: widthOf(B) };
+    // עובי קווים מאונכים בחלל
+    const strokes = M => { const runs = []; for (let y = Math.ceil(Y[1] + 2); y <= Math.floor(Y[2] - 2); y++) { let s = -1; for (let x = 0; x <= w; x++) { const v = x < w && M.at(x, y); if (v && s < 0) s = x; if (!v && s >= 0) { const L = x - s; if (L < U * 1.2) runs.push(L); s = -1; } } } return med(runs); };
+    const sr = strokes(A), su = strokes(B);
+    if (sr && su) out.stroke = { ref: sr / U, user: su / U };
+    // ירידה מתחת לשורה
+    const lowest = M => { for (let y = R.h - 1; y > Y[3]; y--) for (let x = 0; x < w; x++) if (M.at(x, y)) return (y - Y[3]) / U; return 0; };
+    const dr = lowest(A);
+    if (dr > 0.5) out.desc = { ref: dr, user: lowest(B) };
+    return out;
+  }
+
+  const ZR = ['בגג', 'בחלל', 'במושב'], ZC = ['בצד שמאל', 'באמצע', 'בצד ימין'];
+  function zones(refM, userM, R) {
+    const { w, h, X, Y } = R; const res = [];
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+      let miss = 0, extra = 0, area = 0;
+      for (let y = Math.ceil(Y[r]); y < Y[r + 1]; y++) for (let x = Math.ceil(X[c]); x < X[c + 1]; x++) { area++; const a = refM[y * w + x], b = userM[y * w + x]; if (a && !b) miss++; if (b && !a) extra++; }
+      res.push({ key: ZR[r] + ' ' + ZC[c], label: ZR[r].slice(1) + ', ' + ZC[c].slice(1), miss: miss / area, extra: extra / area });
+    }
+    // מחוץ למשבצות: למעלה (בלי תגין) ולמטה
+    const band = (ya, yb) => { let miss = 0, extra = 0; for (let y = Math.max(0, Math.ceil(ya)); y < Math.min(h, yb); y++) for (let x = Math.ceil(X[0] - U); x < X[3] + U; x++) { if (x < 0 || x >= w) continue; const a = refM[y * w + x], b = userM[y * w + x]; if (a && !b) miss++; if (b && !a) extra++; } return { miss: miss / (U * U * 3), extra: extra / (U * U * 3) }; };
+    res.push({ key: 'מתחת לשורה', label: 'מתחת לשורה', ...band(Y[3] + 1, h) });
+    return res;
+  }
+
+  const f1 = v => (Math.round(v * 10) / 10).toLocaleString('he-IL');
+  const LABELS = { roof: 'עובי הגג', base: 'עובי המושב', gap: 'גובה החלל', width: 'רוחב האות', stroke: 'עובי הקווים', desc: 'אורך הירידה' };
+  function gapsFrom(F, Z) {
+    const g = [];
+    const add = (key, sev, text, tip) => { if (sev > 0) g.push({ key, label: LABELS[key] || key, sev, text, tip }); };
+    if (F.roof) { const d = F.roof.user - F.roof.ref; if (Math.abs(d) >= 0.2) add('roof', Math.abs(d) / 0.5, `הגג ${d > 0 ? 'עבה' : 'דק'} מדי: ${f1(F.roof.user)} ע״ק, ובלוח ${f1(F.roof.ref)}.`, 'הגג צריך להיות בעובי ע״ק אחד, בדיוק השורה העליונה.'); }
+    if (F.base) { const d = F.base.user - F.base.ref; if (Math.abs(d) >= 0.2) add('base', Math.abs(d) / 0.5, `המושב ${d > 0 ? 'עבה' : 'דק'} מדי: ${f1(F.base.user)} ע״ק, ובלוח ${f1(F.base.ref)}.`, 'המושב צריך להיות בעובי ע״ק אחד, בדיוק השורה התחתונה.'); }
+    if (F.gap) { const d = F.gap.user - F.gap.ref; if (Math.abs(d) >= 0.2) add('gap', Math.abs(d) / 0.5, `החלל ${d > 0 ? 'גבוה' : 'נמוך'} מדי: ${f1(F.gap.user)} ע״ק, ובלוח ${f1(F.gap.ref)}.`, 'בלוח החלל מעט יותר מע״ק אחד.'); }
+    if (F.width) { const d = F.width.user - F.width.ref; if (Math.abs(d) >= 0.25) add('width', Math.abs(d) / 0.6, `האות ${d > 0 ? 'רחבה' : 'צרה'} מדי: ${f1(F.width.user)} ע״ק, ובלוח ${f1(F.width.ref)}.`, d > 0 ? 'רוחב מוגזם פותח חללים גדולים בתוך האות.' : ''); }
+    if (F.stroke) { const d = F.stroke.user - F.stroke.ref; if (Math.abs(d) >= 0.1 && Math.abs(d) / F.stroke.ref >= 0.3) add('stroke', Math.abs(d) / F.stroke.ref, `הקווים המאונכים ${d > 0 ? 'עבים' : 'דקים'} מדי: ${f1(F.stroke.user)} ע״ק, ובלוח ${f1(F.stroke.ref)}.`, 'בלוח הדפנות והקווים המאונכים דקים, כרבע עד שליש ע״ק.'); }
+    if (F.desc) { const d = F.desc.user - F.desc.ref; if (Math.abs(d) >= 0.4) add('desc', Math.abs(d) / 1, `הירידה ${d > 0 ? 'ארוכה' : 'קצרה'} מדי: ${f1(F.desc.user)} ע״ק מתחת לקו, ובלוח ${f1(F.desc.ref)}.`, ''); }
+    for (const z of Z) {
+      if (z.miss >= 0.3 && z.miss >= z.extra) g.push({ key: z.key, label: z.label, sev: z.miss * 0.9, text: `חסר דיו ${z.key}: בלוח יש כאן דיו, ואצלך לא.`, tip: '' });
+      else if (z.extra >= 0.3) g.push({ key: z.key, label: z.label, sev: z.extra * 0.9, text: `יש דיו מיותר ${z.key}: בלוח המקום הזה ריק.`, tip: '' });
+    }
+    return g.sort((a, b) => b.sev - a.sev);
+  }
+
+  async function compare(file, ch, opt) {
+    const R = ref(ch); if (!R) throw new Error('אין לי את האות הזו בלוח');
+    const img = await loadImage(file);
+    const U2 = extract(img, opt);
+    const fr = frame(R.m, R.w, R.h), fu = frame(U2.m, U2.W, U2.H);
+    if (!fr || !fu) throw new Error('לא מצאתי אות בתמונה');
+    const s0 = DESC.includes(ch) ? fr.W / fu.W : fr.H / fu.H;
+    const mapped = (s, dx, dy) => {
+      const out = new Uint8Array(R.w * R.h);
+      for (let y = 0; y < R.h; y++) { const uy = Math.round(fu.top + (y - fr.top - dy) / s); if (uy < 0 || uy >= U2.H) continue; for (let x = 0; x < R.w; x++) { const ux = Math.round(fu.x1 + (x - fr.x1 - dx) / s); if (ux >= 0 && ux < U2.W && U2.m[uy * U2.W + ux]) out[y * R.w + x] = 1; } }
+      return out;
+    };
+    const iou = um => { let a = 0, o = 0; for (let i = 0; i < um.length; i++) { const p = R.m[i], q = um[i]; if (p && q) a++; if (p || q) o++; } return o ? a / o : 0; };
+    let best = { v: -1 };
+    for (const sf of [0.96, 1, 1.04]) for (let dx = -4; dx <= 4; dx += 2) for (let dy = -4; dy <= 4; dy += 2) { const um = mapped(s0 * sf, dx, dy); const v = iou(um); if (v > best.v) best = { v, s: s0 * sf, dx, dy, um }; }
+    for (let dx = best.dx - 1; dx <= best.dx + 1; dx++) for (let dy = best.dy - 1; dy <= best.dy + 1; dy++) { const um = mapped(best.s, dx, dy); const v = iou(um); if (v > best.v) best = { v, s: best.s, dx, dy, um }; }
+    const F = features(R.m, best.um, R, ch);
+    const Z = zones(R.m, best.um, R);
+    const gaps = gapsFrom(F, Z);
+    // תמונות
+    const z = 4;
+    const grid = (cx) => {
+      cx.strokeStyle = 'rgba(220,40,40,.75)'; cx.lineWidth = 1.5;
+      for (const x of R.X) { cx.beginPath(); cx.moveTo(x * z, 0); cx.lineTo(x * z, R.h * z); cx.stroke(); }
+      for (const y of R.Y) { cx.beginPath(); cx.moveTo(0, y * z); cx.lineTo(R.w * z, y * z); cx.stroke(); }
+    };
+    const mk = () => { const c = document.createElement('canvas'); c.width = R.w * z; c.height = R.h * z; const cx = c.getContext('2d'); cx.fillStyle = '#fbf8f1'; cx.fillRect(0, 0, c.width, c.height); return [c, cx]; };
+    const paint = (cx, M, col) => { cx.fillStyle = col; for (let y = 0; y < R.h; y++) for (let x = 0; x < R.w; x++) if (M[y * R.w + x]) cx.fillRect(x * z, y * z, z, z); };
+    const [c1, x1] = mk(); paint(x1, R.m, '#111'); grid(x1);
+    const [c2, x2] = mk();
+    x2.setTransform(z * best.s, 0, 0, z * best.s, z * (fr.x1 + best.dx - fu.x1 * best.s), z * (fr.top + best.dy - fu.top * best.s));
+    x2.drawImage(U2.canvas, 0, 0); x2.setTransform(1, 0, 0, 1, 0, 0); grid(x2);
+    const [c3, x3] = mk();
+    for (let y = 0; y < R.h; y++) for (let x = 0; x < R.w; x++) { const a = R.m[y * R.w + x], b = best.um[y * R.w + x]; if (!a && !b) continue; x3.fillStyle = a && b ? '#222' : a ? '#E5484D' : '#F0A020'; x3.fillRect(x * z, y * z, z, z); }
+    grid(x3);
+    return {
+      letter: ch, match: Math.round(best.v * 100), features: F, zones: Z, gaps,
+      refImg: c1.toDataURL('image/png'), userImg: c2.toDataURL('image/jpeg', 0.8), overlayImg: c3.toDataURL('image/png')
+    };
+  }
+
+  return { compare, LABELS, ZONE_LABELS: [].concat(...ZR.map(r => ZC.map(c => r.slice(1) + ', ' + c.slice(1)))).concat(['מתחת לשורה']) };
+})();

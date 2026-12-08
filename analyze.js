@@ -1,0 +1,345 @@
+// מדידת כתב מתוך צילום, בתוך הדפדפן. בלי אינטרנט ובלי שירות חיצוני.
+// מה נמדד (לפי הכללים שבחומרים):
+//   מרווחים אחידים בין האותיות · גובה אחיד (אותיות נמוכות מהשורה) · שורות ישרות (כיוון הזרימה)
+//   בין שיטה לשיטה כמלא שיטה · משקלים אחידים (עובי הגגות) · מקומות שנראים נוגעים
+// זו מדידה של צורה כללית בלבד. היא לא מזהה אותיות ולא בודקת כשרות.
+window.StamAnalyze = (function () {
+  'use strict';
+  const median = a => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+  const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+  const std = a => { const m = mean(a); return Math.sqrt(mean(a.map(x => (x - m) ** 2))); };
+  const clamp = (x, a = 0, b = 100) => Math.max(a, Math.min(b, x));
+
+  function loadImage(file) {
+    return new Promise((res, rej) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => { URL.revokeObjectURL(url); res(img); };
+      img.onerror = () => rej(new Error('לא הצלחתי לפתוח את התמונה'));
+      img.src = url;
+    });
+  }
+
+  // סף מקומי (לפי ממוצע הסביבה) כדי להתמודד עם תאורה לא אחידה
+  function binarize(gray, W, H) {
+    const I = new Float64Array((W + 1) * (H + 1));
+    for (let y = 0; y < H; y++) { let row = 0; for (let x = 0; x < W; x++) { row += gray[y * W + x]; I[(y + 1) * (W + 1) + x + 1] = I[y * (W + 1) + x + 1] + row; } }
+    const r = Math.max(15, Math.round(Math.max(W, H) / 12));
+    const out = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) {
+      const y0 = Math.max(0, y - r), y1 = Math.min(H - 1, y + r);
+      for (let x = 0; x < W; x++) {
+        const x0 = Math.max(0, x - r), x1 = Math.min(W - 1, x + r);
+        const n = (y1 - y0 + 1) * (x1 - x0 + 1);
+        const s = I[(y1 + 1) * (W + 1) + x1 + 1] - I[y0 * (W + 1) + x1 + 1] - I[(y1 + 1) * (W + 1) + x0] + I[y0 * (W + 1) + x0];
+        const g = gray[y * W + x];
+        out[y * W + x] = g < (s / n) * 0.72 ? 1 : 0;
+      }
+    }
+    // סגירה קטנה: ממלאת נקודות לבנות בתוך הדיו (ברק, גרגרי קלף)
+    const d = new Uint8Array(W * H);
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x; d[i] = out[i] | out[i - 1] | out[i + 1] | out[i - W] | out[i + W]; }
+    const c = new Uint8Array(W * H);
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x; c[i] = d[i] & d[i - 1] & d[i + 1] & d[i - W] & d[i + W]; }
+    return c;
+  }
+
+  function components(bin, W, H) {
+    const lab = new Int32Array(W * H);
+    const comps = [];
+    const stack = new Int32Array(W * H);
+    let id = 0;
+    for (let i = 0; i < W * H; i++) {
+      if (!bin[i] || lab[i]) continue;
+      id++;
+      let sp = 0; stack[sp++] = i; lab[i] = id;
+      let x0 = W, y0 = H, x1 = 0, y1 = 0, area = 0;
+      while (sp) {
+        const p = stack[--sp]; const x = p % W, y = (p / W) | 0;
+        area++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue;
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+          const q = ny * W + nx;
+          if (bin[q] && !lab[q]) { lab[q] = id; stack[sp++] = q; }
+        }
+      }
+      comps.push({ id, x0, y0, x1, y1, w: x1 - x0 + 1, h: y1 - y0 + 1, area, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 });
+    }
+    return { comps, lab };
+  }
+
+  // עובי הגג: אורך הרצף השחור מלמעלה, באמצע רוחב האות
+  function roofThickness(c, lab, W) {
+    const runs = [];
+    const xa = Math.round(c.x0 + c.w * 0.25), xb = Math.round(c.x1 - c.w * 0.25);
+    for (let x = xa; x <= xb; x++) {
+      const start = c.bt ?? c.y0;
+      let y = start; while (y <= c.y1 && lab[y * W + x] !== c.id) y++;
+      if (y > start + c.h * 0.15) continue;
+      let n = 0; while (y <= c.y1 && lab[y * W + x] === c.id) { n++; y++; }
+      if (n) runs.push(n);
+    }
+    return runs.length >= 3 ? median(runs) : 0;
+  }
+
+  // מוצאים את הקלף: האזור הבהיר והגדול ביותר בתמונה. כך הרקע, הבד והמגנטים לא נמדדים
+  function findParchment(img, level) {
+    const k = Math.min(1, 320 / Math.max(img.width, img.height));
+    const w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const x = c.getContext('2d'); x.drawImage(img, 0, 0, w, h);
+    const d = x.getImageData(0, 0, w, h).data;
+    const g = new Uint8Array(w * h); const hist = new Array(256).fill(0);
+    for (let i = 0; i < w * h; i++) { g[i] = 0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2]; hist[g[i]]++; }
+    // סף אוטסו
+    let sum = 0; for (let t = 0; t < 256; t++) sum += t * hist[t];
+    let sB = 0, wB = 0, best = 0, thr = 128;
+    for (let t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; const wF = w * h - wB; if (!wF) break; sB += t * hist[t]; const mB = sB / wB, mF = (sum - sB) / wF; const v = wB * wF * (mB - mF) ** 2; if (v > best) { best = v; thr = t; } }
+    if (level) { // סף שני, רק בתוך החלק הבהיר: מפריד דף לבן מרקע בהיר
+      let n2 = 0, s2 = 0; for (let t = thr + 1; t < 256; t++) { n2 += hist[t]; s2 += t * hist[t]; }
+      let b2 = 0, w2 = 0, best2 = 0, t2 = thr;
+      for (let t = thr + 1; t < 256; t++) { w2 += hist[t]; if (!w2) continue; const wF = n2 - w2; if (!wF) break; b2 += t * hist[t]; const v = w2 * wF * (b2 / w2 - (s2 - b2) / wF) ** 2; if (v > best2) { best2 = v; t2 = t; } }
+      thr = t2;
+    }
+    // מסכה בהירה, וסגירה גסה כדי שהאותיות לא יחררו את הקלף
+    let m = new Uint8Array(w * h); for (let i = 0; i < w * h; i++) m[i] = g[i] > thr ? 1 : 0;
+    const R = Math.max(2, Math.round(Math.max(w, h) / 60));
+    const dil = (src, val) => { const o = new Uint8Array(w * h); for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) { let v = !val; for (let dy = -R; dy <= R && v !== val; dy++) { const yy = y + dy; if (yy < 0 || yy >= h) continue; for (let dx = -R; dx <= R; dx++) { const x2 = xx + dx; if (x2 < 0 || x2 >= w) continue; if (src[yy * w + x2] === +val) { v = val; break; } } } o[y * w + xx] = v ? 1 : 0; } return o; };
+    m = dil(dil(m, false), true); // פתיחה: מנתקת את הקלף מכתמים בהירים ברקע
+    m = dil(dil(m, true), false); // סגירה: ממלאת את האותיות
+    const lab = new Int32Array(w * h); let bestA = 0, bestS = 0, bb = null, id = 0; const st = [];
+    for (let i = 0; i < w * h; i++) {
+      if (!m[i] || lab[i]) continue; id++; st.push(i); lab[i] = id; let a = 0, x0 = w, y0 = h, x1 = 0, y1 = 0;
+      while (st.length) { const p = st.pop(); const px = p % w, py = (p / w) | 0; a++; if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py;
+        for (const q of [p - 1, p + 1, p - w, p + w]) { if (q < 0 || q >= w * h) continue; if (Math.abs((q % w) - px) > 1) continue; if (m[q] && !lab[q]) { lab[q] = id; st.push(q); } } }
+      // דף שנחתך בשולי התמונה (למשל דף נוסף מתחת למזוזה) מקבל עדיפות נמוכה
+      const edges = (x0 <= 1) + (y0 <= 1) + (x1 >= w - 2) + (y1 >= h - 2);
+      const score = a * (edges >= 2 ? 0.35 : 1);
+      if (score > bestS) { bestS = score; bestA = a; bb = { x0, y0, x1, y1 }; }
+    }
+    if (!bb || bestA < w * h * 0.08) return { x: 0, y: 0, w: img.width, h: img.height };
+    const ins = 0.012;
+    const bw = bb.x1 - bb.x0 + 1, bh = bb.y1 - bb.y0 + 1;
+    return { x: Math.round((bb.x0 + bw * ins) / k), y: Math.round((bb.y0 + bh * ins) / k), w: Math.round(bw * (1 - 2 * ins) / k), h: Math.round(bh * (1 - 2 * ins) / k) };
+  }
+
+  // הגוף של האות: השורה הראשונה מלמעלה (והאחרונה מלמטה) שבה הדיו רחב. כך תגין, צוואר הל׳ וזנבות לא נספרים
+  function bodyOf(c, lab, W) {
+    const need = Math.max(2, c.w * 0.35);
+    const rowW = y => { let n = 0; for (let x = c.x0; x <= c.x1; x++) if (lab[y * W + x] === c.id) n++; return n; };
+    let t = c.y0; while (t < c.y1 && rowW(t) < need) t++;
+    let b = c.y1; while (b > t && rowW(b) < need) b--;
+    c.bt = t; c.bb = b; c.bh = c.y1 - t + 1; // מהגג עד התחתית
+  }
+
+  // בודקים שוב גוש רחב בסף מחמיר: אם הוא מתפרק לכמה אותיות, החיבור הוא רק טשטוש של הצילום
+  function reallyJoined(c, gray, W, core) {
+    const w = c.x1 - c.x0 + 1, h = c.y1 - c.y0 + 1, vals = [];
+    for (let y = c.y0; y <= c.y1; y++) for (let x = c.x0; x <= c.x1; x++) vals.push(gray[y * W + x]);
+    vals.sort((a, b) => a - b);
+    const ink = vals[Math.floor(vals.length * 0.1)], paper = vals[Math.floor(vals.length * 0.9)];
+    if (paper - ink < 30) return true;
+    const thr = ink + (paper - ink) * 0.3;
+    const m = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) m[y * w + x] = gray[(y + c.y0) * W + x + c.x0] < thr ? 1 : 0;
+    const seen = new Uint8Array(w * h); let big = 0; const st = [];
+    for (let i = 0; i < w * h; i++) {
+      if (!m[i] || seen[i]) continue; seen[i] = 1; st.push(i); let x0 = w, x1 = 0;
+      while (st.length) { const p = st.pop(), px = p % w; if (px < x0) x0 = px; if (px > x1) x1 = px;
+        for (const q of [p - 1, p + 1, p - w, p + w]) { if (q < 0 || q >= w * h || Math.abs((q % w) - px) > 1) continue; if (m[q] && !seen[q]) { seen[q] = 1; st.push(q); } } }
+      if (x1 - x0 + 1 >= core * 0.35) big++;
+    }
+    return big < 2;
+  }
+
+  function fitLine(pts) { // y = a + b*x
+    const n = pts.length; if (n < 2) return { a: pts[0]?.[1] || 0, b: 0 };
+    const mx = mean(pts.map(p => p[0])), my = mean(pts.map(p => p[1]));
+    let sxx = 0, sxy = 0; for (const [x, y] of pts) { sxx += (x - mx) ** 2; sxy += (x - mx) * (y - my); }
+    const b = sxx ? sxy / sxx : 0; return { a: my - b * mx, b };
+  }
+
+  async function analyzeOnce(file, opt) {
+    const img = await loadImage(file);
+    const crop = opt && opt.nocrop ? { x: 0, y: 0, w: img.width, h: img.height } : findParchment(img);
+    const scale = Math.min(1.5, 1800 / Math.max(crop.w, crop.h));
+    const W = Math.round(crop.w * scale), H = Math.round(crop.h * scale);
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d'); ctx.drawImage(img, crop.x, crop.y, crop.w, crop.h, 0, 0, W, H);
+    const px = ctx.getImageData(0, 0, W, H).data;
+    const gray = new Uint8ClampedArray(W * H);
+    for (let i = 0; i < W * H; i++) gray[i] = 0.3 * px[i * 4] + 0.59 * px[i * 4 + 1] + 0.11 * px[i * 4 + 2];
+    const bin = binarize(gray, W, H);
+    const { comps, lab } = components(bin, W, H);
+
+    // מסננים רעש, מסגרת וצללים
+    const big = comps.filter(c => c.area > 30 && c.w < W * 0.3 && c.h < H * 0.3 && c.x0 > 1 && c.y0 > 1 && c.x1 < W - 2 && c.y1 < H - 2);
+    if (big.length < 8) throw new Error('לא מצאתי מספיק אותיות בתמונה. צלם מקרוב יותר, באור טוב, ושהכתב ימלא את התמונה.');
+    const areas = big.map(b => b.area).sort((x, y) => x - y);
+    const a90 = areas[Math.floor(areas.length * 0.9)];
+    const hMed = median(big.filter(c => c.area > a90 * 0.25).map(c => c.h));
+    const letters0 = big.filter(c => c.h > hMed * 0.45 && c.h < hMed * 2.6 && c.area > hMed * hMed * 0.06);
+
+    // מקבצים לשורות לפי מרכז גובה
+    const sorted = [...letters0].sort((a, b) => a.cy - b.cy);
+    const lines = [];
+    for (const c of sorted) {
+      const L = lines[lines.length - 1];
+      if (L && Math.abs(c.cy - L.cyAvg) < hMed * 0.55) { L.items.push(c); L.cyAvg = mean(L.items.map(i => i.cy)); }
+      else lines.push({ items: [c], cyAvg: c.cy });
+    }
+    const good = lines.filter(L => L.items.length >= 3);
+    if (good.length < 2) throw new Error('לא הצלחתי לזהות שורות. ודא שהתמונה ישרה ושכל המזוזה בתוכה.');
+
+    const marks = []; // סימונים לציור
+    const allGapsN = [], lowFlags = [], roofRes = [], thick = [];
+    let letterCount = 0, touching = 0;
+    // רצועת השורה: לפי אותיות בגובה רגיל בלבד (בלי ל׳, בלי אותיות יורדות, בלי יו״ד)
+    const bandOf = items => {
+      const reg = items.filter(i => i.h > hMed * 0.75 && i.h < hMed * 1.25);
+      const use = reg.length >= 3 ? reg : items;
+      const top = median(use.map(i => i.y0)), bot = median(use.map(i => i.y1));
+      return { top, bot, core: Math.max(4, bot - top) };
+    };
+    let bands = good.map(L => bandOf(L.items)).sort((a, b) => a.top - b.top);
+    // אם בתמונה יש עוד דף (למשל דף מודפס מתחת), שומרים רק את הגוש הגדול של שורות רצופות
+    if (bands.length >= 4) {
+      const pitch = median(bands.slice(1).map((b, i) => b.top - bands[i].top));
+      const blocks = [[bands[0]]];
+      for (let i = 1; i < bands.length; i++) {
+        if (bands[i].top - bands[i - 1].top > pitch * 1.8) blocks.push([]);
+        blocks[blocks.length - 1].push(bands[i]);
+      }
+      bands = blocks.sort((a, b) => b.length - a.length)[0];
+    }
+    // משייכים כל אות לשורה שהיא חופפת לה הכי הרבה (ל׳ שעולה, ך׳ שיורדת, נשארות בשורה שלהן)
+    const groups = bands.map(() => []);
+    for (const c of letters0) {
+      let bi = -1, bo = 0;
+      bands.forEach((b, i) => { const ov = (Math.min(c.y1, b.bot) - Math.max(c.y0, b.top)) / b.core; if (ov > bo) { bo = ov; bi = i; } });
+      if (bi >= 0 && bo > 0.45) groups[bi].push(c);
+    }
+    const lineInfo = groups.filter(g => g.length >= 3).map(items => ({ items, ...bandOf(items) }));
+    if (lineInfo.length < 2) throw new Error('לא הצלחתי לזהות שורות. ודא שהתמונה ישרה ושכל המזוזה בתוכה.');
+    const coreMed = median(lineInfo.map(l => l.core));
+
+    for (const L of lineInfo) {
+      letterCount += L.items.length;
+      for (const c of L.items) bodyOf(c, lab, W);
+      const sized = L.items.filter(i => i.h >= L.core * 0.55 && i.h <= L.core * 1.35); // בלי יו״ד, ל׳ ואותיות יורדות
+      const bodyH = median(sized.map(c => c.bh));
+      const bodies = sized.filter(c => c.bh > bodyH * 0.7);
+      // קו הגגות: קו ישר דרך ראשי הגופים, עם סינון חריגים, כך שגם צילום קצת עקום נמדד נכון
+      let fit = fitLine(bodies.map(c => [c.cx, c.bt]));
+      for (let k = 0; k < 2; k++) {
+        const inl = bodies.filter(c => Math.abs(c.bt - (fit.a + fit.b * c.cx)) < bodyH * 0.18);
+        if (inl.length >= 4) fit = fitLine(inl.map(c => [c.cx, c.bt]));
+      }
+      L.fit = fit; L.bodyH = bodyH;
+      const res = bodies.map(c => (c.bt - (fit.a + fit.b * c.cx)) / bodyH);
+      // ישרות: כמה הגגות סוטים מהקו (בלי האותיות החריגות, שנמדדות בנפרד)
+      const inRes = res.filter(r => Math.abs(r) < 0.25).map(Math.abs);
+      if (inRes.length >= 4) roofRes.push(median(inRes) * 1.48);
+      // גובה: בסת״ם האותיות תלויות מהשרטוט, אז הגג של כל אות צריך לגעת בקו הגגות. גג נמוך מדי (כמו ר׳ נמוכה) מסומן
+      bodies.forEach((c, i) => {
+        const flag = res[i] > 0.18;
+        lowFlags.push(flag ? 1 : 0);
+        if (flag) marks.push({ type: 'height', c });
+      });
+      // מרווחים: מימין לשמאל
+      const rtl = [...L.items].sort((a, b) => b.cx - a.cx);
+      const gaps = [];
+      for (let i = 1; i < rtl.length; i++) gaps.push({ g: rtl[i - 1].x0 - rtl[i].x1, a: rtl[i - 1], b: rtl[i] });
+      const gMed = median(gaps.filter(x => x.g > 0).map(x => x.g));
+      for (const x of gaps) {
+        if (x.g <= 0) continue; // חפיפה בגובה שונה (כמו צוואר הל׳) היא טבעית
+        if (gMed && x.g < gMed * 2.2) { // לא רווח בין מילים
+          allGapsN.push(x.g / L.core);
+          if (x.g < gMed * 0.3 || x.g > gMed * 1.9) marks.push({ type: 'gap', a: x.a, b: x.b });
+        }
+      }
+      // אותיות שנוגעות מתחברות לגוש אחד רחב
+      for (const c of L.items) if (c.w > L.core * 2.2 && c.h < L.core * 1.35 && reallyJoined(c, gray, W, L.core)) { touching++; marks.push({ type: 'touch1', c }); }
+      // עובי גגות
+      for (const c of bodies) { if (c.w < bodyH * 0.6) continue; const t = roofThickness(c, lab, W); if (t) thick.push(t / bodyH); } // רק אותיות עם גג רחב
+    }
+
+    // בין שיטה לשיטה: הרווח בין סוף שורה לתחילת הבאה, ביחס לגובה השורה
+    const lgRatios = [];
+    for (let i = 1; i < lineInfo.length; i++) {
+      const A = lineInfo[i - 1], B = lineInfo[i];
+      const xa = Math.max(Math.min(...A.items.map(c => c.cx)), Math.min(...B.items.map(c => c.cx)));
+      const xb = Math.min(Math.max(...A.items.map(c => c.cx)), Math.max(...B.items.map(c => c.cx)));
+      const xm = xb > xa ? (xa + xb) / 2 : W / 2, bh = (A.bodyH + B.bodyH) / 2;
+      const gap = (B.fit.a + B.fit.b * xm) - (A.fit.a + A.fit.b * xm + A.bodyH);
+      if (gap > 0 && gap < bh * 4) lgRatios.push(gap / bh);
+    }
+
+    const cvGap = allGapsN.length > 5 ? std(allGapsN) / mean(allGapsN) : 0.5;
+    const lowFrac = mean(lowFlags);
+    const roof = median(roofRes);
+    const lgMed = median(lgRatios), lgCv = lgRatios.length > 1 ? std(lgRatios) / mean(lgRatios) : 0;
+    const cvThick = thick.length > 5 ? std(thick) / mean(thick) : 0.4;
+
+    const scores = {
+      s_spacing: Math.round(clamp(100 - (cvGap - 0.2) * 140)),
+      s_height: Math.round(clamp(100 - lowFrac * 400)),
+      s_lines: Math.round(clamp(100 - (roof - 0.02) * 800)),
+      s_linegap: Math.round(clamp(100 - Math.abs(lgMed - 1) * 90 - lgCv * 120)),
+      s_weight: Math.round(clamp(100 - (cvThick - 0.12) * 220))
+    };
+    const total = Math.round(mean(Object.values(scores)));
+    const facts = {
+      lines: lineInfo.length, letters: letterCount, cvGap, lowFrac, lowCount: lowFlags.filter(Boolean).length,
+      roof, lgMed, lgCv, cvThick, touching, gapMarks: marks.filter(m => m.type === 'gap').length
+    };
+
+    // ציור הסימונים
+    const out = document.createElement('canvas'); out.width = W; out.height = H;
+    const o = out.getContext('2d'); o.drawImage(img, crop.x, crop.y, crop.w, crop.h, 0, 0, W, H);
+    o.lineWidth = Math.max(2, Math.round(coreMed / 14));
+    for (const L of lineInfo) { // קו הגגות
+      o.strokeStyle = 'rgba(33,173,173,.75)'; o.setLineDash([coreMed / 3, coreMed / 5]);
+      const xs = L.items.map(i => i.cx); const xa = Math.min(...xs), xb = Math.max(...xs);
+      o.beginPath(); o.moveTo(xa, L.fit.a + L.fit.b * xa); o.lineTo(xb, L.fit.a + L.fit.b * xb); o.stroke();
+    }
+    o.setLineDash([]);
+    const box = (c, col) => { o.strokeStyle = col; o.strokeRect(c.x0 - 3, c.y0 - 3, c.w + 6, c.h + 6); };
+    for (const m of marks) {
+      if (m.type === 'height') box(m.c, '#E8590C');
+      if (m.type === 'gap') { o.fillStyle = 'rgba(250,176,5,.45)'; const x0 = Math.min(m.a.x0, m.b.x1), x1 = Math.max(m.a.x0, m.b.x1); o.fillRect(x0 - 2, Math.min(m.a.y0, m.b.y0), Math.max(4, x1 - x0 + 4), Math.max(m.a.y1, m.b.y1) - Math.min(m.a.y0, m.b.y0)); }
+      if (m.type === 'touch') { o.strokeStyle = '#E03131'; o.lineWidth *= 1.6; o.beginPath(); o.arc((m.a.x0 + m.b.x1) / 2, (m.a.cy + m.b.cy) / 2, coreMed * 0.7, 0, Math.PI * 2); o.stroke(); o.lineWidth /= 1.6; }
+      if (m.type === 'touch1') { o.strokeStyle = '#E03131'; o.lineWidth *= 1.6; box(m.c, '#E03131'); o.lineWidth /= 1.6; }
+    }
+    const thumb = document.createElement('canvas');
+    const ts = Math.min(1, 900 / Math.max(W, H)); thumb.width = Math.round(W * ts); thumb.height = Math.round(H * ts);
+    thumb.getContext('2d').drawImage(out, 0, 0, thumb.width, thumb.height);
+
+    return { scores, total, facts, image: thumb.toDataURL('image/jpeg', 0.62) };
+  }
+
+  // מה כל מדד אומר, ואיזה כלל מהחומרים קשור אליו
+  const METRICS = {
+    s_spacing: { label: 'מרווחים אחידים', rules: ['r4', 'r2'], tip: f => `המרווחים בין האותיות משתנים (שונות ${Math.round(f.cvGap * 100)}%). סימנתי בצהוב ${f.gapMarks} מקומות צפופים או רחוקים מדי.` },
+    s_height: { label: 'גובה אחיד', rules: ['r9', 'r60'], tip: f => `${f.lowCount} אותיות יוצאות מקו הגגות או לא מגיעות לקו המושב. הן מסומנות בכתום.` },
+    s_lines: { label: 'שורות ישרות', rules: ['r18', 'r22'], tip: f => `הגגות סוטים מקו ישר בממוצע ${Math.round(f.roof * 100)}% מגובה השורה. הקו המקווקו מראה את הכיוון.` },
+    s_linegap: { label: 'בין שיטה לשיטה', rules: ['r1'], tip: f => `הרווח בין השורות הוא ${f.lgMed.toFixed(2)} מגובה השורה (הכלל: כמלא שיטה, כלומר 1).${f.lgCv > 0.15 ? ' וגם הוא לא אחיד בין השורות.' : ''}` },
+    s_weight: { label: 'משקלים אחידים', rules: ['r7', 'r8'], tip: f => `עובי הגגות משתנה בין האותיות (שונות ${Math.round(f.cvThick * 100)}%).` }
+  };
+
+  // קודם מנסים רק את אזור הקלף; אם התוצאה לא נראית כמו מזוזה שלמה (למשל נבחר דף אחר), בודקים את כל התמונה
+  async function analyze(file) {
+    const q = r => r.facts.lines - r.facts.cvGap * 20;
+    let a = null, err = null;
+    try { a = await analyzeOnce(file); } catch (e) { err = e; }
+    if (a && a.facts.lines >= 15 && a.facts.cvGap <= 0.6) return a;
+    let b = null;
+    try { b = await analyzeOnce(file, { nocrop: true }); } catch (e) { if (!a) throw err || e; }
+    if (!a) return b; if (!b) return a;
+    return q(b) > q(a) ? b : a;
+  }
+
+  return { analyze, METRICS };
+})();
