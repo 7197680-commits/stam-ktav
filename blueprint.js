@@ -294,6 +294,7 @@
           ] },
           { id: 'area', label: 'תחום', type: 'relation', table: 'areas' },
           { id: 'score', label: 'הציון שנתתי לעצמי (1 עד 10)', type: 'number' },
+          { id: 'ai', label: 'חוות הדעת של קלוד', type: 'longtext' },
           { id: 'match', label: 'התאמה ללוח (אחוזים)', type: 'number' },
           { id: 's_roof', label: 'עובי הגג מול הלוח (ציון)', type: 'number' },
           { id: 's_base', label: 'עובי המושב מול הלוח (ציון)', type: 'number' },
@@ -340,6 +341,7 @@
           { id: 'touching', label: 'מקומות שנראים נוגעים', type: 'number' },
           { id: 'top1', label: 'הכי חשוב לשפר', type: 'text' },
           { id: 'summary', label: 'סיכום', type: 'longtext' },
+          { id: 'ai', label: 'חוות הדעת של קלוד', type: 'longtext' },
           { id: 'photo', label: 'הצילום עם הסימונים', type: 'photo' },
           { id: 'notes', label: 'הערות שלי', type: 'longtext' }
         ]

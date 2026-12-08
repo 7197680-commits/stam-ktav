@@ -307,7 +307,7 @@ window.StamAnalyze = (function () {
     const G = { w: 0.97, roof: 0.32, gap: 0.37 };
     const gw = median(grids.map(g => g.w)), gr = median(grids.filter(g => g.roof != null).map(g => g.roof)), gg = median(grids.filter(g => g.gap != null).map(g => g.gap));
     const over = (v, t, tol) => Math.max(0, Math.abs(v - t) - tol);
-    let gridScore = null;
+    let gridScore = null, weak = [];
     if (grids.length >= 4) {
       gridScore = 100 - over(gw, G.w, 0.05) * 220;
       if (gr) gridScore -= over(gr, G.roof, 0.04) * 260;
@@ -316,6 +316,17 @@ window.StamAnalyze = (function () {
       // מסמנים רק את 12 האותיות הרחוקות ביותר מהריבוע, כדי שהתמונה תישאר קריאה
       const dev = g => Math.max(Math.abs(g.w - G.w) - 0.22, g.gap != null ? Math.abs(g.gap - G.gap) - 0.15 : -1);
       grids.filter(g => dev(g) > 0).sort((p, q) => dev(q) - dev(p)).slice(0, 12).forEach(g => marks.push({ type: 'grid', c: g.c }));
+      // חיתוך של 4 האותיות הרחוקות ביותר, כדי להשוות כל אחת ללוח
+      // החיתוך נעשה מהצילום המקורי ברזולוציה מלאה, כדי שהאות תהיה חדה
+      weak = [...grids].sort((p, q) => dev(q) - dev(p)).slice(0, 7).map(g => {
+        const c = g.c, pad = Math.max(c.w, c.h) * 0.2;
+        const x0 = Math.max(0, c.x0 - pad), y0 = Math.max(0, c.y0 - pad), x1 = Math.min(W, c.x1 + pad), y1 = Math.min(H, c.y1 + pad);
+        const sx = crop.x + x0 / scale, sy = crop.y + y0 / scale, sw = (x1 - x0) / scale, sh = (y1 - y0) / scale;
+        const k = Math.min(1, 320 / Math.max(sw, sh));
+        const cc = document.createElement('canvas'); cc.width = Math.round(sw * k); cc.height = Math.round(sh * k);
+        cc.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, cc.width, cc.height);
+        return cc.toDataURL('image/jpeg', 0.92);
+      });
     }
 
     const scores = {
@@ -361,7 +372,7 @@ window.StamAnalyze = (function () {
     const ts = Math.min(1, 900 / Math.max(W, H)); thumb.width = Math.round(W * ts); thumb.height = Math.round(H * ts);
     thumb.getContext('2d').drawImage(out, 0, 0, thumb.width, thumb.height);
 
-    return { scores, total, facts, image: thumb.toDataURL('image/jpeg', 0.62) };
+    return { scores, total, facts, weak, image: thumb.toDataURL('image/jpeg', 0.62) };
   }
 
   // מה כל מדד אומר, ואיזה כלל מהחומרים קשור אליו

@@ -154,6 +154,7 @@
           <p class="muted" style="margin:6px 0 0">זיהיתי ${r.facts.lines} שורות ובערך ${r.facts.letters} אותיות.</p>
           ${KEYS.filter(k => has(r.scores[k])).map(k => bar(A.METRICS[k].label, r.scores[k])).join('')}
         </section>
+        ${window.StamAI ? window.StamAI.block(h, r, 'check') : ''}
         ${r.facts.touching ? `<section class="card set" style="border:2px solid var(--c-red)"><b>${r.facts.touching} מקומות שנראים כמו אותיות נוגעות</b><p style="margin:6px 0 0">מסומנים באדום על התמונה. זו מדידה של צילום ולא בדיקת כשרות. כדאי להראות למגיה.</p></section>` : ''}
         <section class="section"><div class="section__head"><h2>הכי חשוב לשפר</h2></div>
           ${imp.length ? imp.map((x, i) => `<div class="card set">
@@ -163,6 +164,15 @@
             <div class="list">${x.rules.map(rr => `<a class="item" href="#/t/rules/${h.esc(rr.id)}"><span class="item__main"><b>${h.esc(rr.title)}</b><small>${h.esc(rr.text || '')}</small></span></a>`).join('')}</div>
           </div>`).join('') : `<div class="empty"><b>הכל נראה אחיד</b>בכל המדדים יצא ציון 90 ומעלה.</div>`}
         </section>
+        ${r.weakCmp === 'busy' ? `<section class="card set"><b>משווה את האותיות הכי חלשות ללוח...</b><p class="muted" style="margin:4px 0 0">מזהה כל אות ומניח אותה על 9 המשבצות של הלוח.</p></section>`
+          : Array.isArray(r.weakCmp) && r.weakCmp.length ? `<section class="section"><div class="section__head"><h2>האותיות הכי רחוקות מהלוח</h2></div>
+            <p class="muted" style="margin:0 0 10px">מצאתי בדף את האותיות הרחבות שהכי רחוקות מ־9 המשבצות, וזיהיתי לבד איזו אות כל אחת. לחיצה על תמונה מגדילה אותה.</p>
+            ${r.weakCmp.map(c => `<div class="card set">
+              <b style="font-size:18px">${h.esc(c.letter)}׳ <span style="color:${color(c.match)}">(התאמה ${c.match}%)</span></b>
+              <img src="${c.summaryImg}" data-zoom alt="${h.esc(c.letter)} מהדף מול הלוח" style="width:100%;border-radius:12px;border:1px solid var(--line);margin-top:8px;cursor:zoom-in">
+              ${c.gaps && c.gaps[0] ? `<p style="margin:8px 0 0"><b>הכי חשוב לתקן: </b>${h.esc(c.gaps[0].text)}</p>` : ''}
+              <a href="#/x/compare?letter=${encodeURIComponent(c.letter)}" style="display:inline-block;margin-top:6px;font-size:15px">לתרגל את ה${h.esc(c.letter)}׳ מול הלוח</a>
+            </div>`).join('')}</section>` : ''}
         <section class="card set"><h3 style="margin-top:0">הצילום עם הסימונים</h3>
           <img src="${r.image}" data-zoom alt="הצילום עם סימונים" style="width:100%;border-radius:12px;cursor:zoom-in">
           <p class="muted" style="font-size:14px;margin:6px 0 0">לחיצה על התמונה פותחת אותה בגדול, ואפשר להגדיל באצבעות.</p>
@@ -195,7 +205,41 @@
     try { state = { busy: false, result: await A.analyze(inp.files[0]), error: '' }; }
     catch (err) { state = { busy: false, result: null, error: err.message || 'המדידה נכשלה' }; }
     h.render();
+    if (state.result) weakCompare(state.result);
   });
+
+  // חוות דעת של קלוד על כל המזוזה
+  if (window.StamAI) window.StamAI.register('check', h => {
+    const r = state.result; if (!r) return null;
+    const sc = KEYS.filter(k => has(r.scores[k])).map(k => `${A.METRICS[k].label}: ${r.scores[k]}`).join(', ');
+    const imp = improveList(h, r.scores, r.facts);
+    return { target: r, images: [r.image],
+      prompt: `מצורף צילום של מזוזה שכתב הסופר. המערכת כבר מדדה אותה וסימנה על התמונה: כתום = אות נמוכה או קצרה מהשורה, צהוב = מרווח צפוף או רחוק מדי, סגול (9 משבצות) = אות רחבה שרחוקה מהריבוע של הלוח, אדום = נראה נוגע, טורקיז מקווקו = קו הגגות.
+הציונים (מתוך 100): ${sc}. ציון כללי ${r.total}. זוהו ${r.facts.lines} שורות ובערך ${r.facts.letters} אותיות.${r.facts.touching ? ` יש ${r.facts.touching} מקומות שנראים נוגעים.` : ''}
+מה שהמערכת מצאה: ${imp.map(x => x.label + ': ' + x.tip).join(' | ') || 'הכל אחיד'}.
+תסתכל בעצמך על הצילום, ותן: 1. משפט אחד על הרושם הכללי. 2. שלושה דברים שהכי כדאי לתקן, כל אחד עם מה בדיוק לעשות בתרגול הבא. 3. דבר אחד שנעשה טוב. אם ראית משהו שהמדידה פספסה, תגיד. עד 220 מילים.` };
+  });
+
+  // האותיות הכי רחוקות מ־9 המשבצות: כל אחת מזוהה לבד ומושווית לאות שלה בלוח
+  const WIDE = 'אבדהחטכמםסעפצרשת';
+  async function weakCompare(r) {
+    if (!r.weak || !r.weak.length || !window.StamCompare) return;
+    r.weakCmp = 'busy'; LazyApp.helpers.render();
+    const out = [];
+    for (const url of r.weak) {
+      try {
+        const blob = window.StamBlob ? await window.StamBlob(url) : await (await fetch(url)).blob();
+        const { results } = await window.StamCompare.autoCompare(blob, WIDE);
+        const best = results[0];
+        // אותה אות יכולה להופיע בשני חיתוכים סמוכים, אז מדלגים על כפילות
+        if (best && best.match >= 63 && !out.some(o => o.letter === best.letter && o.match === best.match)) out.push(best);
+        if (out.length >= 3) break;
+      } catch { /* האות לא זוהתה, מדלגים */ }
+      await new Promise(res => setTimeout(res, 0));
+    }
+    if (state.result !== r) return;
+    r.weakCmp = out.sort((a, b) => a.match - b.match); LazyApp.helpers.render();
+  }
 
   document.addEventListener('click', async e => {
     const h = LazyApp.helpers;
@@ -208,6 +252,7 @@
       when: iso(), title: `בדיקה ${n}`, total: r.total, ...r.scores, touching: r.facts.touching,
       top1: imp[0] ? imp[0].label : 'הכל אחיד',
       summary: imp.map((x, i) => `${i + 1}. ${x.label} (${x.s}): ${x.tip}`).join('\n'),
+      ai: r.ai && r.ai.text ? r.ai.text : '',
       photo: r.image
     };
     try {
@@ -325,6 +370,7 @@
         ${others.length ? `<p style="margin:12px 0 6px;font-size:15px"><b>${AR ? 'עוד אותיות שמצאתי בצילום' : `עוד ${h.esc(ch)} שמצאתי בצילום`}:</b> <span class="muted">לחיצה מחליפה</span></p><div style="display:flex;flex-wrap:wrap;gap:8px">${others.map(o => `<button class="chip-btn" data-cmp-pick="${st.results.indexOf(o)}"><span style="font-size:20px;font-family:'Frank Ruhl Libre','David',serif">${h.esc(o.letter)}</span><em>${o.match}%</em></button>`).join('')}</div>` : ''}
         <button class="btn btn--ghost btn--sm" data-cmp-tapmode style="margin-top:12px">לא האות שרציתי? גע בה בתמונה</button>
       </section>
+      ${window.StamAI ? window.StamAI.block(h, r, 'cmp') : ''}
       ${AR ? `<section class="card set"><h3 style="margin-top:0">${h.esc(AR.name)}: המדידה על ה${h.esc(ch)}</h3>${areaRows || `<p class="muted" style="margin:0">באות הזו אין מדידה ישירה של התחום. כדאי לצלם אות מתוך ${AREA_CMP[AR.id].set.split('').join(' ')}.</p>`}
         <a href="#/t/areas/${h.esc(AR.id)}" style="display:inline-block;margin-top:10px;font-size:15px">ההתקדמות שלך בתחום</a></section>` : ''}
       <section class="section"><div class="section__head"><h2>הכי חשוב לתקן</h2></div>
@@ -346,6 +392,23 @@
       <button class="btn btn--ghost" data-cmp-reset style="width:100%;margin-top:10px">צילום אחר</button>
       <a class="btn btn--ghost" href="${newFix(id, 'אחר', 'הערה')}" style="width:100%;margin-top:10px">${h.icon('mic')}להקליט הערה על האות</a>`;
   }
+
+  // חוות דעת של קלוד על האות מול הלוח
+  if (window.StamAI) window.StamAI.register('cmp', h => {
+    const r = st.result; if (!r) return null;
+    const ch = r.letter, id = 'l-' + ch, L = (h.rows.letters || []).find(l => l.id === id) || {};
+    const ign = ignored(h, id);
+    const gaps = r.gaps.filter(g => !ign.has(g.label)).slice(0, 5);
+    const fx = fixesOf(h, id).filter(f => f.text).map(f => f.about + ': ' + f.text);
+    const AR = st.area ? (h.rows.areas || []).find(a => a.id === st.area) : null;
+    const arRules = AR && window.STAM_AREAS && window.STAM_AREAS[AR.id] ? window.STAM_AREAS[AR.id].rules || [] : [];
+    return { target: r, images: [r.summaryImg],
+      rules: window.StamAI.rulesText(h, x => x.letter === id || x.category === 'מבנה 9 המשבצות' || arRules.includes(x.id)),
+      prompt: `מצורפת תמונה של האות ${ch}׳ שכתב הסופר, מול האות מלוח צורת האותיות. מימין לשמאל: האות בצילום שלו, האות בלוח, האות שלו מונחת על 9 המשבצות של הלוח (קווים אדומים), וההבדל (שחור = כמו בלוח, אדום = חסר אצלו, כתום = מיותר אצלו).
+התאמה ללוח: ${r.match}%.${L.shape ? ` תיאור האות בלוח: ${L.shape}` : ''}${AR ? ` הסופר עובד עכשיו על התחום: ${AR.name}.` : ''}
+הפערים שהמערכת מדדה: ${gaps.map(g => g.text).join(' | ') || 'אין פערים משמעותיים'}.${fx.length ? ` הערות שהסופר עצמו רשם על האות (הן קודמות למדידה): ${fx.join(' | ')}.` : ''}
+תסתכל על התמונה ותן: 1. מה הדבר הכי חשוב לתקן באות הזו, ואיך לתקן אותו ביד ובקולמוס. 2. עוד דבר אחד או שניים. 3. מה כבר טוב. אם המדידה טועה לדעתך (למשל צל או כתם), תגיד. עד 180 מילים.` };
+  });
 
   const setOf = () => st.area ? AREA_CMP[st.area].set.split('') : [st.ch];
   // האות (או התחום) מקבלים מצב לפי ההשוואה האחרונה, ואת הצילום אם הוא הכי טוב עד עכשיו
@@ -405,7 +468,7 @@
         await h.save('practices', { when: iso(), letter: id, focus: 'צורת אות', match: r.match, area: st.area || ('דהחתרזךןףץק'.includes(r.letter) ? 'a-legs' : 'a-shape'),
           s_roof: sc('roof'), s_base: sc('base'), s_gap: sc('gap'), s_width: sc('width'), s_stroke: sc('stroke'),
           s_sharp: F.sharp ? Math.max(0, Math.round(100 - Math.max(0, F.sharp.user - F.sharp.ref - 0.1) / F.sharp.ref * 100)) : '', s_tagin: F.tagin ? (F.tagin.user ? Math.round(((sc('tagin') || 0) + (F.taghead ? sc('taghead') || 0 : sc('tagin') || 0)) / 2) : 0) : '',
-          feel: r.match >= 80 ? 'הצליח' : r.match >= 60 ? 'בסדר' : 'קשה', photo: r.userImg, notes: gaps.length ? 'מה לתקן: ' + gaps.map((g, i) => `${i + 1}. ${g.text}`).join(' ') : 'בלי פערים משמעותיים מול הלוח.' });
+          feel: r.match >= 80 ? 'הצליח' : r.match >= 60 ? 'בסדר' : 'קשה', photo: r.userImg, ai: r.ai && r.ai.text ? r.ai.text : '', notes: gaps.length ? 'מה לתקן: ' + gaps.map((g, i) => `${i + 1}. ${g.text}`).join(' ') : 'בלי פערים משמעותיים מול הלוח.' });
         await bestOf(h, 'letters', id, r, p => p.letter === id);
         if (st.area) await bestOf(h, 'areas', st.area, r, p => p.area === st.area, true);
         if (window.StamSyncAreas) window.StamSyncAreas(h);
@@ -525,6 +588,87 @@
       </section>`;
   });
 
+  // תזכורת לגיבוי: הנתונים שמורים רק בטלפון, אז פעם בשבוע מזכירים לשמור עותק
+  LazyApp.home(h => {
+    const mine = ['practices', 'checks', 'fixes'].reduce((a, t) => a + (h.rows[t] || []).filter(r => !r._sample).length, 0);
+    const lb = h.settings.lastBackup;
+    const days = lb ? Math.floor((Date.now() - new Date(lb).getTime()) / 864e5) : null;
+    if (mine < 3 || (days != null && days < 7)) return '';
+    return `<section class="card set" style="border:2px solid var(--c-orange)">
+        <h2 style="margin:0 0 6px">זמן לשמור גיבוי</h2>
+        <p style="margin:0 0 12px">${days == null ? 'עוד לא שמרת גיבוי.' : `הגיבוי האחרון נשמר לפני ${days} ימים.`} כל הצילומים והתרגולים שמורים רק בטלפון הזה. גיבוי שומר אותם לקובץ, ואפשר להעלות אותו לגוגל דרייב.</p>
+        <button class="btn" data-backup style="width:100%">${h.icon('download')}שמירת גיבוי עכשיו</button>
+      </section>`;
+  });
+
+  // תמונת התקדמות למורה: הצילום הראשון מול האחרון בתחום, עם התאריכים והציונים
+  function areaPhotos(h, id) {
+    const A = AREAS[id] || { src: 'self' };
+    const letter = v => String(v || '').replace(/^l-/, '');
+    let list = (h.rows.practices || []).filter(p => p.photo && (p.area === id || (A.src === 'cmp' && num(p.match) && (!A.letters || A.letters.includes(letter(p.letter))) && !p.area)));
+    if (A.src === 'check' || A.alsoCheck) list = list.concat((h.rows.checks || []).filter(c => c.photo && (A.alsoCheck || A.keys).every(k => num(c[k]))));
+    return list.filter(p => !p._sample).sort(byTime);
+  }
+  const scoreOf = (id, p) => {
+    const A = AREAS[id] || {};
+    const ks = (A.keys || []).concat(A.alsoCheck || []).filter(k => num(p[k]));
+    if (ks.length) return avg(ks.map(k => Number(p[k])));
+    return num(p.score) ? Math.round(Number(p.score) * 10) : null;
+  };
+  const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+  async function progressImage(h, area) {
+    const ps = areaPhotos(h, area.id); if (ps.length < 2) return null;
+    const a = ps[0], b = ps[ps.length - 1];
+    const [ia, ib] = await Promise.all([loadImg(a.photo), loadImg(b.photo)]);
+    const PH = 640, gap = 30, head = 130, foot = 110;
+    const wa = Math.round(ia.width * PH / ia.height), wb = Math.round(ib.width * PH / ib.height);
+    const W = Math.max(900, wa + wb + gap * 3);
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = head + PH + foot;
+    const x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, W, cv.height);
+    x.direction = 'rtl'; x.textAlign = 'right'; x.fillStyle = '#16302f';
+    x.font = 'bold 46px Assistant, Arial, sans-serif'; x.fillText(`ההתקדמות שלי: ${area.name}`, W - gap, 62);
+    const sa = scoreOf(area.id, a), sb = scoreOf(area.id, b);
+    x.font = '30px Assistant, Arial, sans-serif'; x.fillStyle = '#4a5c5c';
+    x.fillText(`${ps.length} צילומים${sa != null && sb != null ? ` · הציון עלה מ־${sa} ל־${sb}`.replace('עלה', sb >= sa ? 'עלה' : 'ירד') : ''}`, W - gap, 108);
+    const startX = (W - (wa + wb + gap)) / 2;
+    const draw = (img, w, px, p, cap, s) => {
+      x.drawImage(img, px, head, w, PH); x.strokeStyle = '#d9e2e2'; x.lineWidth = 2; x.strokeRect(px, head, w, PH);
+      x.textAlign = 'center'; x.fillStyle = '#16302f'; x.font = 'bold 32px Assistant, Arial, sans-serif';
+      x.fillText(`${cap} · ${new Date(String(p.when || p.created_at).slice(0, 10)).toLocaleDateString('he-IL')}`, px + w / 2, head + PH + 46);
+      if (s != null) { x.font = 'bold 34px Assistant, Arial, sans-serif'; x.fillStyle = s >= 80 ? '#2b8a3e' : s >= 60 ? '#b08800' : '#c92a2a'; x.fillText(`ציון ${s}`, px + w / 2, head + PH + 90); }
+    };
+    // מימין לשמאל: ההתחלה מימין, עכשיו משמאל
+    draw(ia, wa, startX + wb + gap, a, 'בהתחלה', sa);
+    draw(ib, wb, startX, b, 'עכשיו', sb);
+    return cv;
+  }
+  async function shareCanvas(cv, name) {
+    const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.9));
+    const file = new File([blob], name, { type: 'image/jpeg' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    if (window.StamClaudeDownload && await window.StamClaudeDownload(blob, name)) return;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove();
+  }
+  const progCache = {};
+  document.addEventListener('click', async e => {
+    const btn = e.target.closest('[data-prog-img]'); const sh = e.target.closest('[data-prog-share]');
+    if (!btn && !sh) return;
+    const h = LazyApp.helpers, id = (btn || sh).dataset.progImg || sh.dataset.progShare;
+    const area = (h.rows.areas || []).find(a => a.id === id); if (!area) return;
+    try {
+      if (btn) { btn.disabled = true; const cv = await progressImage(h, area); progCache[id] = cv; h.render(); }
+      else if (progCache[id]) await shareCanvas(progCache[id], `ההתקדמות שלי - ${area.name}.jpg`);
+    } catch { h.toast('לא הצלחתי ליצור את התמונה'); if (btn) btn.disabled = false; }
+  });
+  window.StamProgBlock = (h, r) => {
+    const n = areaPhotos(h, r.id).length;
+    if (n < 2) return `<p class="muted" style="margin:10px 0 0;font-size:14px">אחרי שני צילומים בתחום הזה אפשר ליצור תמונת התקדמות לשליחה למורה.</p>`;
+    const cv = progCache[r.id];
+    return cv ? `<img src="${cv.toDataURL('image/jpeg', 0.85)}" data-zoom alt="תמונת ההתקדמות: הצילום הראשון מול האחרון" style="width:100%;border-radius:12px;border:1px solid var(--line);margin-top:12px;cursor:zoom-in">
+        <button class="btn" data-prog-share="${h.esc(r.id)}" style="width:100%;margin-top:10px">${h.icon('download')}שליחה למורה או שמירה</button>`
+      : `<button class="btn btn--ghost" data-prog-img="${h.esc(r.id)}" style="width:100%;margin-top:12px">${h.icon('file')}תמונת התקדמות למורה: הראשון מול האחרון</button>`;
+  };
+
   // מסך "היום": התחום הכי חלש, עם התרגיל שלו
   window.StamTodayArea = h => {
     const w = weakestArea(h); if (!w) return '';
@@ -579,7 +723,7 @@
     const gallery = `<section class="card set"><h3 style="margin-top:0">הצילומים שלך בתחום הזה</h3>
         ${photos.length ? `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">${photos.map(p => `<figure style="margin:0"><img src="${h.esc(p.photo)}" data-zoom alt="צילום מ${h.esc(h.relDay(p.when))}" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;border:1px solid var(--line);cursor:zoom-in"><figcaption class="muted" style="font-size:13px;text-align:center">${h.esc(h.relDay(p.when))}</figcaption></figure>`).join('')}</div>`
           : `<p class="muted" style="margin:0 0 10px">עוד אין צילומים. ${A.src === 'cmp' ? 'צלם ובדוק, ושמור כתרגול.' : 'רשום תרגול והוסף אליו צילום.'}</p>`}
-        <a class="btn btn--ghost btn--sm" href="#/t/practices/new?area=${encodeURIComponent(r.id)}&when=${iso()}&focus=${encodeURIComponent(FOCUS[r.id] || 'צורת אות')}" style="margin-top:10px">${h.icon('camera')}הוספת צילום של תרגול</a></section>`;
+        <a class="btn btn--ghost btn--sm" href="#/t/practices/new?area=${encodeURIComponent(r.id)}&when=${iso()}&focus=${encodeURIComponent(FOCUS[r.id] || 'צורת אות')}" style="margin-top:10px">${h.icon('camera')}הוספת צילום של תרגול</a>${window.StamProgBlock(h, r)}</section>`;
     return `<section class="card set">
         <h3 style="margin-top:0">המדידות שלך</h3>
         <p class="muted" style="margin:0 0 8px;font-size:14px">${SRC_LABEL[A.src]}${A.letters ? ` (האותיות ${A.letters.split('').join(' ')})` : ''}${A.alsoCheck ? ', וגם מבדיקת המזוזה' : ''}${A.withSelf ? ', וגם לפי הציון שאתה נותן לעצמך' : ''}.</p>

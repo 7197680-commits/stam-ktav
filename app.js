@@ -138,9 +138,72 @@
     set(k, v) { return new Promise(res => { try { const tx = IDB.db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = () => res(true); tx.onerror = tx.onabort = () => res(false); } catch { res(false); } }); }
   };
 
+  // כשהאפליקציה פתוחה בתוך קלוד: הנתונים נשמרים במאגר הפרטי של המשתמש אצל קלוד (האחסון של הדפדפן שם לא מובטח)
+  // כל רשומה נשמרת כמסמך נפרד, ונכתב רק מה שהשתנה
+  const Cloud = {
+    col: null, cache: new Map(), queue: Promise.resolve(),
+    key: (t, id) => t + '-' + String(id).replace(/[^A-Za-z0-9_-]/g, c => '_' + c.codePointAt(0).toString(36) + '_'),
+    async connect() {
+      // בתוך מסגרת (כמו בקלוד) מחכים רגע, למקרה שהחיבור לקלוד עוד לא מוכן
+      if (window.top !== window) for (let i = 0; i < 6 && !window.claude; i++) await new Promise(r => setTimeout(r, 250));
+      if (!(window.claude && typeof window.claude.use === 'function')) return false;
+      const late = new Promise(r => setTimeout(() => r([null, null]), 12000));
+      try {
+        const [db, user] = await Promise.race([Promise.all([window.claude.use('db'), window.claude.use('user')]), late]);
+        if (!db || !user) return false;
+        const id = await user.id(); if (!id) return false;
+        Cloud.col = db.collection('data/users/' + id);
+        return true;
+      } catch { return false; }
+    },
+    async load() {
+      const snap = await Promise.race([Cloud.col.get(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 20000))]);
+      const s = { rows: {}, settings: {}, removed: [] };
+      let n = 0;
+      for (const d of snap.docs) {
+        const v = d.data() || {}; if (typeof v.j !== 'string') continue;
+        Cloud.cache.set(d.id, v.j);
+        if (d.id === '__settings') s.settings = JSON.parse(v.j);
+        else if (d.id === '__removed') s.removed = JSON.parse(v.j);
+        else if (v.t) { (s.rows[v.t] = s.rows[v.t] || []).push(JSON.parse(v.j)); n++; }
+      }
+      if (!n && snap.metadata && snap.metadata.fromCache) throw new Error('offline'); // לא ידוע אם יש נתונים: לא מתחילים מאפס
+      for (const t of Object.keys(s.rows)) s.rows[t].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+      return n ? s : null;
+    },
+    persist(s) {
+      const run = async () => {
+        const want = new Map();
+        for (const t of Object.keys(s.rows)) for (const r of s.rows[t] || []) want.set(Cloud.key(t, r.id), { t, j: JSON.stringify(r) });
+        want.set('__settings', { j: JSON.stringify(s.settings || {}) });
+        want.set('__removed', { j: JSON.stringify(s.removed || []) });
+        const jobs = [];
+        for (const [k, v] of want) if (Cloud.cache.get(k) !== v.j) jobs.push(Cloud.col.doc(k).set(v).then(() => Cloud.cache.set(k, v.j)));
+        for (const k of Cloud.cache.keys()) if (!want.has(k)) jobs.push(Cloud.col.doc(k).delete().then(() => Cloud.cache.delete(k)));
+        const res = await Promise.allSettled(jobs);
+        return res.every(x => x.status === 'fulfilled');
+      };
+      const p = Cloud.queue.then(run, run); Cloud.queue = p.catch(() => {});
+      return p;
+    }
+  };
+
   const Demo = {
+    cloud: false,
     async load() {
       if (PREVIEW) return { rows: seedRows(), settings: {} };
+      if (await Cloud.connect()) {
+        try {
+          let s = await Cloud.load();
+          Demo.cloud = true;
+          if (s) { Demo.mergeBuiltIn(s); return s; }
+          // אין עדיין נתונים אצל קלוד: מתחילים ממה שיש בדפדפן (אם יש), אחרת מההתחלה
+          IDB.db = await IDB.open();
+          s = (IDB.db ? await IDB.get(STORE_KEY) : null) || { rows: seedRows(), settings: {} };
+          Demo.mergeBuiltIn(s); Demo.persist(s);
+          return s;
+        } catch { Demo.cloud = false; }
+      }
       IDB.db = await IDB.open();
       let s = IDB.db ? await IDB.get(STORE_KEY) : null;
       if (!s || !s.rows) {
@@ -183,6 +246,7 @@
     },
     async persist(s = DB) {
       if (PREVIEW) return true;
+      if (Demo.cloud) return Cloud.persist(s);
       if (IDB.db && await IDB.set(STORE_KEY, s)) return true;
       try { localStorage.setItem(STORE_KEY, JSON.stringify(s)); return true; } catch { return false; }
     }
@@ -623,8 +687,13 @@
       const d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       const blob = new Blob([JSON.stringify({ app: BP.id, at: d.toISOString(), rows: DB.rows, settings: DB.settings, removed: DB.removed || [] })], { type: 'application/json' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `גיבוי ${DB.settings.name || BP.name} ${day}.json`;
-      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-      toast('הגיבוי נשמר בתיקיית ההורדות');
+      const name = `גיבוי ${DB.settings.name || BP.name} ${day}.json`;
+      let saved = false;
+      // בתוך קלוד הורדה רגילה חסומה, אז משתמשים ביכולת ההורדות של קלוד
+      if (window.StamClaudeDownload) saved = await window.StamClaudeDownload(blob, name);
+      if (!saved) { document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+      try { await api.saveSettings({ lastBackup: d.toISOString() }); } catch { /* ריק */ }
+      toast('הגיבוי נשמר בתיקיית ההורדות'); render();
       return;
     }
     if (el.hasAttribute('data-clear-samples')) {
@@ -646,7 +715,7 @@
         const data = JSON.parse(await rs.files[0].text());
         if (!data || data.app !== BP.id || !data.rows) throw new Error('הקובץ הזה הוא לא גיבוי של המערכת הזו');
         const n = Object.values(data.rows).reduce((a, l) => a + l.length, 0);
-        if (!confirm(`בגיבוי יש ${n} רשומות, מ־${new Date(data.at).toLocaleDateString('he-IL')}. השחזור יחליף את כל מה שיש עכשיו בטלפון. להמשיך?`)) { rs.value = ''; return; }
+        if (!(await askYes(`בגיבוי יש ${n} רשומות, מ־${new Date(data.at).toLocaleDateString('he-IL')}. השחזור יחליף את כל מה שיש עכשיו. להמשיך?`, 'כן, לשחזר'))) { rs.value = ''; return; }
         DB.rows = data.rows; DB.settings = data.settings || {}; DB.removed = data.removed || [];
         Demo.mergeBuiltIn(DB);
         if (!(await Demo.persist())) throw new Error('השחזור לא נשמר');
@@ -799,9 +868,24 @@
     for (const r of recs) (DB.rows[r.table_name] || (DB.rows[r.table_name] = [])).push({ ...r.data, id: r.id, created_at: r.created_at, updated_at: r.updated_at });
   }
 
+  // חלון אישור בתוך הדף (בתוך קלוד חלונות האישור של הדפדפן חסומים)
+  function askYes(text, yes) {
+    return new Promise(res => {
+      const d = document.createElement('div');
+      d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true');
+      d.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:20px';
+      d.innerHTML = `<div class="card" style="max-width:420px;width:100%;padding:20px"><p style="margin:0 0 16px;font-size:17px">${esc(text)}</p>
+        <div style="display:flex;gap:10px"><button class="btn" data-y style="flex:1">${esc(yes || 'כן')}</button><button class="btn btn--ghost" data-n style="flex:1">ביטול</button></div></div>`;
+      const done = v => { d.remove(); res(v); };
+      d.addEventListener('click', e => { if (e.target.closest('[data-y]')) done(true); else if (e.target.closest('[data-n]') || e.target === d) done(false); });
+      document.body.append(d); d.querySelector('[data-y]').focus();
+    });
+  }
+
   // ---------- הפעלה ----------
   async function start() {
     if (!LIVE || PREVIEW) {
+      if (window.claude && !PREVIEW) root.innerHTML = '<div class="login"><p class="muted">טוען את הנתונים שלך...</p></div>';
       DB = await Demo.load();
       applyTheme();
       render();
