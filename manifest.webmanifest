@@ -1,13 +1,21 @@
 {
+  "id": "./",
   "name": "שיפור כתב סת״ם",
   "short_name": "כתב סת״ם",
+  "description": "כללי כתב בית יוסף מהחומרים שלך, השוואת אות ללוח צורת האותיות על 9 המשבצות, בדיקת מזוזה מצילום ויומן תרגולים.",
   "lang": "he",
   "dir": "rtl",
   "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#F4F5F7",
-  "theme_color": "#F4F5F7",
+  "theme_color": "#21ADAD",
+  "categories": ["education", "productivity"],
   "icons": [
-    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ]
 }
