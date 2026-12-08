@@ -99,7 +99,8 @@
 (function () {
   let state = { busy: false, result: null, error: '' };
   const A = window.StamAnalyze;
-  const KEYS = ['s_spacing', 's_height', 's_lines', 's_linegap', 's_weight'];
+  const KEYS = ['s_spacing', 's_height', 's_lines', 's_linegap', 's_weight', 's_grid'];
+  const has = v => v !== '' && v != null;
   const iso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   const color = s => s >= 80 ? 'var(--c-green)' : s >= 60 ? 'var(--c-yellow)' : 'var(--c-red)';
   const bar = (label, s, extra = '') => `<div style="margin:10px 0">
@@ -109,7 +110,7 @@
 
   function improveList(h, scores, facts, n = 3) {
     const rules = h.rows.rules || [];
-    return KEYS.map(k => ({ k, s: scores[k] })).sort((a, b) => a.s - b.s).slice(0, n).filter(x => x.s < 90).map(x => {
+    return KEYS.map(k => ({ k, s: scores[k] })).filter(x => has(x.s)).sort((a, b) => a.s - b.s).slice(0, n).filter(x => x.s < 90).map(x => {
       const m = A.METRICS[x.k];
       const rs = m.rules.map(id => rules.find(r => r.id === id)).filter(Boolean);
       return { k: x.k, s: x.s, label: m.label, tip: m.tip(facts), rules: rs };
@@ -128,12 +129,12 @@
         ${pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="5" fill="var(--accent)"/><text x="${p[0]}" y="${p[1] - 10}" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor">${checks[i].total}</text>`).join('')}
       </svg>`;
     const diff = (a, b) => { const d = (a || 0) - (b || 0); return d > 0 ? `<span style="color:var(--c-green)">+${d}</span>` : d < 0 ? `<span style="color:var(--c-red)">${d}</span>` : '<span class="muted">0</span>'; };
-    const rows = KEYS.map(k => `<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px">
+    const rows = KEYS.filter(k => has(last[k])).map(k => `<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px">
         <span>${A.METRICS[k].label}</span><span><b>${last[k] ?? ''}</b>${prev ? ` · מהקודמת ${diff(last[k], prev[k])}` : ''}${checks.length > 2 ? ` · מההתחלה ${diff(last[k], first[k])}` : ''}</span></div>`).join('');
     let verdict = '';
     if (prev) {
-      const gains = KEYS.map(k => ({ k, d: (last[k] || 0) - (first[k] || 0) })).sort((a, b) => b.d - a.d);
-      const best = gains[0], worst = gains[gains.length - 1];
+      const gains = KEYS.filter(k => has(last[k]) && has(first[k])).map(k => ({ k, d: last[k] - first[k] })).sort((a, b) => b.d - a.d);
+      const best = gains[0] || { d: 0 }, worst = gains[gains.length - 1] || { d: 0 };
       verdict = `<p style="margin:0 0 8px">${last.total >= first.total ? `מאז הבדיקה הראשונה הציון הכללי עלה מ־${first.total} ל־${last.total}.` : `הציון הכללי ירד מ־${first.total} ל־${last.total}. כדאי לבדוק שהצילום נעשה באותם תנאים.`}
         ${best.d > 0 ? ` הכי השתפרת ב<b>${A.METRICS[best.k].label}</b> (+${best.d}).` : ''}${worst.d < 0 ? ` שים לב ל<b>${A.METRICS[worst.k].label}</b> (${worst.d}).` : ''}</p>`;
     }
@@ -150,20 +151,20 @@
       body = `<section class="card set">
           <div style="display:flex;align-items:baseline;gap:10px"><b style="font-size:48px;line-height:1;color:${color(r.total)}">${r.total}</b><span>ציון כללי מתוך 100</span></div>
           <p class="muted" style="margin:6px 0 0">זיהיתי ${r.facts.lines} שורות ובערך ${r.facts.letters} אותיות.</p>
-          ${KEYS.map(k => bar(A.METRICS[k].label, r.scores[k])).join('')}
+          ${KEYS.filter(k => has(r.scores[k])).map(k => bar(A.METRICS[k].label, r.scores[k])).join('')}
         </section>
         ${r.facts.touching ? `<section class="card set" style="border:2px solid var(--c-red)"><b>${r.facts.touching} מקומות שנראים כמו אותיות נוגעות</b><p style="margin:6px 0 0">מסומנים באדום על התמונה. זו מדידה של צילום ולא בדיקת כשרות. כדאי להראות למגיה.</p></section>` : ''}
         <section class="section"><div class="section__head"><h2>הכי חשוב לשפר</h2></div>
           ${imp.length ? imp.map((x, i) => `<div class="card set">
             <b style="font-size:18px">${i + 1}. ${x.label} <span style="color:${color(x.s)}">(${x.s})</span></b>
-            <a href="#/t/areas/a-${({ s_spacing: 'spacing', s_height: 'height', s_lines: 'lines', s_linegap: 'linegap', s_weight: 'weight' })[x.k]}" style="font-size:15px;display:inline-block;margin-top:4px">ההתקדמות שלך בתחום הזה</a>
+            <a href="#/t/areas/a-${({ s_spacing: 'spacing', s_height: 'height', s_lines: 'lines', s_linegap: 'linegap', s_weight: 'weight', s_grid: 'shape' })[x.k]}" style="font-size:15px;display:inline-block;margin-top:4px">ההתקדמות שלך בתחום הזה</a>
             <p style="margin:6px 0 10px">${h.esc(x.tip)}</p>
             <div class="list">${x.rules.map(rr => `<a class="item" href="#/t/rules/${h.esc(rr.id)}"><span class="item__main"><b>${h.esc(rr.title)}</b><small>${h.esc(rr.text || '')}</small></span></a>`).join('')}</div>
           </div>`).join('') : `<div class="empty"><b>הכל נראה אחיד</b>בכל המדדים יצא ציון 90 ומעלה.</div>`}
         </section>
         <section class="card set"><h3 style="margin-top:0">הצילום עם הסימונים</h3>
           <img src="${r.image}" alt="הצילום עם סימונים" style="width:100%;border-radius:12px">
-          <p class="muted" style="font-size:14px;margin:8px 0 0">כתום: אות נמוכה או קצרה מהשורה · צהוב: מרווח צפוף או רחוק מדי · אדום: נראה נוגע · טורקיז: קו הגגות</p>
+          <p class="muted" style="font-size:14px;margin:8px 0 0">כתום: אות נמוכה או קצרה מהשורה · צהוב: מרווח צפוף או רחוק מדי · סגול: אות רחוקה מ־9 המשבצות · אדום: נראה נוגע · טורקיז: קו הגגות</p>
         </section>
         <button class="btn" data-check-save style="width:100%">${h.icon('check')}שמירת הבדיקה להתקדמות</button>
         <button class="btn btn--ghost" data-check-reset style="width:100%;margin-top:10px">ביטול</button>`;
@@ -175,7 +176,7 @@
         </section>
         ${state.error ? `<section class="card set" style="border:2px solid var(--c-red)"><b>${h.esc(state.error)}</b></section>` : ''}
         <label class="btn" style="width:100%;cursor:pointer">${h.icon('camera')}צילום או בחירת תמונה<input type="file" accept="image/*" data-check-file hidden></label>
-        <p class="muted" style="font-size:14px;margin:12px 0 0">המדידה נעשית בתוך הטלפון, בלי אינטרנט. היא בודקת אחידות, מרווחים, גובה, ישרות ועובי. היא לא מזהה אותיות ולא בודקת כשרות.</p>`;
+        <p class="muted" style="font-size:14px;margin:12px 0 0">המדידה נעשית בתוך הטלפון, בלי אינטרנט. היא בודקת אחידות, מרווחים, גובה, ישרות, עובי, ו־9 המשבצות של האותיות הרחבות. היא לא מזהה אותיות ולא בודקת כשרות.</p>`;
     }
     return `${h.top('בדיקת מזוזה', 'מצלמים, ומקבלים מה הכי חשוב לשפר')}
       ${body}
@@ -220,8 +221,8 @@
 (function () {
   const C = window.StamCompare;
   const ORDER = 'אבגדהוזחטיכךלמםנןסעפףצץקרשת'.split('');
-  const GAP_AREA = { roof: 'a-roofs', base: 'a-roofs', gap: 'a-width', width: 'a-width', stroke: 'a-strokes', desc: 'a-legs' };
-  const GAP_RULES = { roof: ['r67', 'r73'], base: ['r67', 'r73'], gap: ['r67'], width: ['r66'], stroke: ['r73'], desc: ['r70'] };
+  const GAP_AREA = { roof: 'a-roofs', base: 'a-roofs', gap: 'a-width', width: 'a-width', stroke: 'a-strokes', desc: 'a-legs', sharp: 'a-sharp', tagin: 'a-tagin', taghead: 'a-tagin' };
+  const GAP_RULES = { roof: ['r67', 'r73'], base: ['r67', 'r73'], gap: ['r67'], width: ['r66'], stroke: ['r73'], desc: ['r70'], sharp: ['r13', 'r14'], tagin: ['r6', 'r15'], taghead: ['r15', 'r6'] };
   let st = { ch: 'ב', file: null, url: '', busy: false, result: null, error: '' };
   const iso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   const color = s => s >= 80 ? 'var(--c-green)' : s >= 60 ? 'var(--c-yellow)' : 'var(--c-red)';
@@ -352,7 +353,8 @@
       try {
         const F = r.features || {}; const sc = k => F[k] && F[k].ref ? Math.max(0, Math.round(100 - Math.abs(F[k].user - F[k].ref) / F[k].ref * 100)) : '';
         await h.save('practices', { when: iso(), letter: id, focus: 'צורת אות', match: r.match, area: 'דהחתרזךןףץק'.includes(st.ch) ? 'a-legs' : 'a-shape',
-          s_roof: sc('roof'), s_base: sc('base'), s_gap: sc('gap'), s_width: sc('width'), s_stroke: sc('stroke'), feel: r.match >= 80 ? 'הצליח' : r.match >= 60 ? 'בסדר' : 'קשה', photo: r.userImg, notes: gaps.length ? 'מה לתקן: ' + gaps.map((g, i) => `${i + 1}. ${g.text}`).join(' ') : 'בלי פערים משמעותיים מול הלוח.' });
+          s_roof: sc('roof'), s_base: sc('base'), s_gap: sc('gap'), s_width: sc('width'), s_stroke: sc('stroke'),
+          s_sharp: F.sharp ? Math.max(0, Math.round(100 - Math.max(0, F.sharp.user - F.sharp.ref - 0.1) / F.sharp.ref * 100)) : '', s_tagin: F.tagin ? (F.tagin.user ? Math.round(((sc('tagin') || 0) + (F.taghead ? sc('taghead') || 0 : sc('tagin') || 0)) / 2) : 0) : '', feel: r.match >= 80 ? 'הצליח' : r.match >= 60 ? 'בסדר' : 'קשה', photo: r.userImg, notes: gaps.length ? 'מה לתקן: ' + gaps.map((g, i) => `${i + 1}. ${g.text}`).join(' ') : 'בלי פערים משמעותיים מול הלוח.' });
         if (st.url) URL.revokeObjectURL(st.url);
         st = { ch: st.ch, file: null, url: '', busy: false, result: null, error: '' };
         h.render(); h.toast('נשמר כתרגול');
@@ -380,9 +382,9 @@
     'a-roofs': { src: 'cmp', keys: ['s_roof', 's_base'], rules: ['r67', 'r73', 'r30', 'r31'] },
     'a-width': { src: 'cmp', keys: ['s_width', 's_gap'], rules: ['r2', 'r3', 'r67', 'r44'] },
     'a-strokes': { src: 'cmp', keys: ['s_stroke'], rules: ['r73', 'r8', 'r63', 'r65'] },
-    'a-shape': { src: 'cmp', keys: ['match'], rules: ['r66', 'r67', 'r77'] },
-    'a-sharp': { src: 'self', rules: ['r13', 'r14', 'r5', 'r27'] },
-    'a-tagin': { src: 'self', rules: ['r6', 'r15'] },
+    'a-shape': { src: 'cmp', keys: ['match'], alsoCheck: ['s_grid'], rules: ['r66', 'r67', 'r77'] },
+    'a-sharp': { src: 'cmp', keys: ['s_sharp'], withSelf: true, letters: 'דהחרזוךןףץק', rules: ['r13', 'r14', 'r5', 'r27'] },
+    'a-tagin': { src: 'cmp', keys: ['s_tagin'], withSelf: true, letters: 'שעטנזגצץן', rules: ['r6', 'r15'] },
     'a-slant': { src: 'self', rules: ['r11', 'r10', 'r16', 'r8'] },
     'a-tech': { src: 'self', rules: ['r18', 'r17', 'r19', 'r20', 'r22', 'r23', 'r24'] },
     'a-roll': { src: 'self', rules: ['r25', 'r26', 'r27', 'r29'] }
@@ -404,12 +406,15 @@
     if (A.src === 'check') return [...(h.rows.checks || [])].filter(c => A.keys.every(k => num(c[k]))).sort(byTime).map(c => ({ when: c.when, v: avg(A.keys.map(k => Number(c[k]))), label: c.title || 'בדיקה' }));
     if (A.src === 'cmp') {
       const letter = id => String(id || '').replace(/^l-/, '');
-      return [...(h.rows.practices || [])].filter(p => num(p.match) && (!A.letters || A.letters.includes(letter(p.letter)))).sort(byTime)
-        .map(p => ({ when: p.when, v: avg(A.keys.filter(k => num(p[k])).map(k => Number(p[k]))), label: 'השוואה של ' + letter(p.letter) })).filter(x => x.v != null);
+      let pts = [...(h.rows.practices || [])].filter(p => num(p.match) && (!A.letters || A.letters.includes(letter(p.letter))))
+        .map(p => ({ when: p.when, created_at: p.created_at, v: avg(A.keys.filter(k => num(p[k])).map(k => Number(p[k]))), label: 'השוואה של ' + letter(p.letter) })).filter(x => x.v != null);
+      if (A.alsoCheck) pts = pts.concat((h.rows.checks || []).filter(c => A.alsoCheck.every(k => num(c[k]))).map(c => ({ when: c.when, created_at: c.created_at, v: avg(A.alsoCheck.map(k => Number(c[k]))), label: 'בדיקת מזוזה' })));
+      if (A.withSelf) pts = pts.concat(selfScores(h, id));
+      return pts.sort(byTime);
     }
     return selfScores(h, id);
   }
-  const selfScores = (h, id) => [...(h.rows.practices || [])].filter(p => p.area === id && num(p.score)).sort(byTime).map(p => ({ when: p.when, v: Math.round(Number(p.score) * 10), label: 'ציון עצמי' }));
+  const selfScores = (h, id) => [...(h.rows.practices || [])].filter(p => p.area === id && num(p.score)).sort(byTime).map(p => ({ when: p.when, created_at: p.created_at, v: Math.round(Number(p.score) * 10), label: 'ציון עצמי' }));
 
   function spark(pts, w = 96, hgt = 30) {
     if (pts.length < 2) return '';
@@ -463,13 +468,13 @@
     const rules = (h.rows.rules || []);
     const rr = (A.rules || []).map(id => rules.find(x => x.id === id)).filter(Boolean);
     const measure = A.src === 'check' ? `<a class="btn" href="#/x/check" style="width:100%">${h.icon('camera')}מדידה חדשה: בדיקת מזוזה</a>`
-      : A.src === 'cmp' ? `<a class="btn" href="#/x/compare${A.letters ? '?letter=' + encodeURIComponent('l-ד') : ''}" style="width:100%">${h.icon('camera')}מדידה חדשה: השוואת אות ללוח</a>`
+      : A.src === 'cmp' ? `<a class="btn" href="#/x/compare${A.letters ? '?letter=' + encodeURIComponent('l-' + A.letters[0]) : ''}" style="width:100%">${h.icon('camera')}מדידה חדשה: השוואת אות ללוח</a>${A.alsoCheck ? `<a class="btn btn--ghost" href="#/x/check" style="width:100%;margin-top:10px">${h.icon('camera')}מדידה חדשה: בדיקת מזוזה</a>` : ''}`
       : '';
     const selfBtn = `<a class="btn ${A.src === 'self' ? '' : 'btn--ghost'}" href="#/t/practices/new?area=${encodeURIComponent(r.id)}&when=${iso()}&focus=${encodeURIComponent(FOCUS[r.id] || 'צורת אות')}" style="width:100%;margin-top:10px">${h.icon('plus')}רישום תרגול וציון עצמי בתחום הזה</a>`;
-    const self = A.src === 'self' ? [] : selfScores(h, r.id);
+    const self = A.src === 'self' || A.withSelf ? [] : selfScores(h, r.id);
     return `<section class="card set">
         <h3 style="margin-top:0">המדידות שלך</h3>
-        <p class="muted" style="margin:0 0 8px;font-size:14px">${SRC_LABEL[A.src]}${A.letters ? ` (האותיות ${A.letters.split('').join(' ')})` : ''}.</p>
+        <p class="muted" style="margin:0 0 8px;font-size:14px">${SRC_LABEL[A.src]}${A.letters ? ` (האותיות ${A.letters.split('').join(' ')})` : ''}${A.alsoCheck ? ', וגם מבדיקת המזוזה' : ''}${A.withSelf ? ', וגם לפי הציון שאתה נותן לעצמך' : ''}.</p>
         ${pts.length ? `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:center;margin-bottom:10px">
             <div><small class="muted">עכשיו</small><br><b style="font-size:28px;color:${color(last.v)}">${last.v}</b></div>
             <div><small class="muted">בפעם הקודמת</small><br><b style="font-size:20px">${prev ? prev.v : '–'}</b>${prev ? '<br>' + delta(last.v - prev.v) : ''}</div>

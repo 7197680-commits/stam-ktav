@@ -154,6 +154,21 @@ window.StamAnalyze = (function () {
     return big < 2;
   }
 
+  // 9 המשבצות של אות רחבה: רוחב מול גובה, עובי הגג וגובה החלל, באמצע האות. בלוח: 0.97, 0.32, 0.37 מהגובה
+  function gridOf(c, lab, W, bodyH) {
+    const rs = [], gs = [];
+    const cx = Math.round(c.cx);
+    for (let x = cx - 2; x <= cx + 2; x++) {
+      let y = c.bt; while (y <= c.y1 && lab[y * W + x] !== c.id) y++;
+      if (y > c.bt + bodyH * 0.12) continue;
+      let r = 0; while (y <= c.y1 && lab[y * W + x] === c.id) { r++; y++; }
+      let g = 0; while (y <= c.y1 && lab[y * W + x] !== c.id) { g++; y++; }
+      if (r) rs.push(r / bodyH);
+      if (y <= c.y1 && g) gs.push(g / bodyH);
+    }
+    return { w: c.w / bodyH, roof: rs.length >= 3 ? median(rs) : null, gap: gs.length >= 3 ? median(gs) : null };
+  }
+
   function fitLine(pts) { // y = a + b*x
     const n = pts.length; if (n < 2) return { a: pts[0]?.[1] || 0, b: 0 };
     const mx = mean(pts.map(p => p[0])), my = mean(pts.map(p => p[1]));
@@ -194,7 +209,7 @@ window.StamAnalyze = (function () {
     if (good.length < 2) throw new Error('לא הצלחתי לזהות שורות. ודא שהתמונה ישרה ושכל המזוזה בתוכה.');
 
     const marks = []; // סימונים לציור
-    const allGapsN = [], lowFlags = [], roofRes = [], thick = [];
+    const allGapsN = [], lowFlags = [], roofRes = [], thick = [], grids = [];
     let letterCount = 0, touching = 0;
     // רצועת השורה: לפי אותיות בגובה רגיל בלבד (בלי ל׳, בלי אותיות יורדות, בלי יו״ד)
     const bandOf = items => {
@@ -262,6 +277,11 @@ window.StamAnalyze = (function () {
       }
       // אותיות שנוגעות מתחברות לגוש אחד רחב
       for (const c of L.items) if (c.w > L.core * 2.2 && c.h < L.core * 1.35 && reallyJoined(c, gray, W, L.core)) { touching++; marks.push({ type: 'touch1', c }); }
+      // 9 המשבצות: רק אותיות רחבות בגובה רגיל (ב׳, כ׳, מ׳, ס׳ וכדומה)
+      for (const c of bodies) {
+        if (c.w < bodyH * 0.75 || c.w > bodyH * 1.3) continue;
+        const g = gridOf(c, lab, W, bodyH); g.c = c; grids.push(g);
+      }
       // עובי גגות
       for (const c of bodies) { if (c.w < bodyH * 0.6) continue; const t = roofThickness(c, lab, W); if (t) thick.push(t / bodyH); } // רק אותיות עם גג רחב
     }
@@ -283,6 +303,21 @@ window.StamAnalyze = (function () {
     const lgMed = median(lgRatios), lgCv = lgRatios.length > 1 ? std(lgRatios) / mean(lgRatios) : 0;
     const cvThick = thick.length > 5 ? std(thick) / mean(thick) : 0.4;
 
+    // 9 המשבצות: כמה האותיות הרחבות רחוקות מהריבוע של הלוח
+    const G = { w: 0.97, roof: 0.32, gap: 0.37 };
+    const gw = median(grids.map(g => g.w)), gr = median(grids.filter(g => g.roof != null).map(g => g.roof)), gg = median(grids.filter(g => g.gap != null).map(g => g.gap));
+    const over = (v, t, tol) => Math.max(0, Math.abs(v - t) - tol);
+    let gridScore = null;
+    if (grids.length >= 4) {
+      gridScore = 100 - over(gw, G.w, 0.05) * 220;
+      if (gr) gridScore -= over(gr, G.roof, 0.04) * 260;
+      if (gg) gridScore -= over(gg, G.gap, 0.05) * 200;
+      gridScore = Math.round(clamp(gridScore));
+      // מסמנים רק את 12 האותיות הרחוקות ביותר מהריבוע, כדי שהתמונה תישאר קריאה
+      const dev = g => Math.max(Math.abs(g.w - G.w) - 0.22, g.gap != null ? Math.abs(g.gap - G.gap) - 0.15 : -1);
+      grids.filter(g => dev(g) > 0).sort((p, q) => dev(q) - dev(p)).slice(0, 12).forEach(g => marks.push({ type: 'grid', c: g.c }));
+    }
+
     const scores = {
       s_spacing: Math.round(clamp(100 - (cvGap - 0.2) * 140)),
       s_height: Math.round(clamp(100 - lowFrac * 400)),
@@ -290,10 +325,12 @@ window.StamAnalyze = (function () {
       s_linegap: Math.round(clamp(100 - Math.abs(lgMed - 1) * 90 - lgCv * 120)),
       s_weight: Math.round(clamp(100 - (cvThick - 0.12) * 220))
     };
+    if (gridScore != null) scores.s_grid = gridScore;
     const total = Math.round(mean(Object.values(scores)));
     const facts = {
       lines: lineInfo.length, letters: letterCount, cvGap, lowFrac, lowCount: lowFlags.filter(Boolean).length,
-      roof, lgMed, lgCv, cvThick, touching, gapMarks: marks.filter(m => m.type === 'gap').length
+      roof, lgMed, lgCv, cvThick, touching, gapMarks: marks.filter(m => m.type === 'gap').length,
+      gridN: grids.length, gridW: gw * 3.1, gridRoof: gr ? gr * 3.1 : null, gridGap: gg ? gg * 3.1 : null, gridMarks: marks.filter(m => m.type === 'grid').length
     };
 
     // ציור הסימונים
@@ -311,6 +348,13 @@ window.StamAnalyze = (function () {
       if (m.type === 'height') box(m.c, '#E8590C');
       if (m.type === 'gap') { o.fillStyle = 'rgba(250,176,5,.45)'; const x0 = Math.min(m.a.x0, m.b.x1), x1 = Math.max(m.a.x0, m.b.x1); o.fillRect(x0 - 2, Math.min(m.a.y0, m.b.y0), Math.max(4, x1 - x0 + 4), Math.max(m.a.y1, m.b.y1) - Math.min(m.a.y0, m.b.y0)); }
       if (m.type === 'touch') { o.strokeStyle = '#E03131'; o.lineWidth *= 1.6; o.beginPath(); o.arc((m.a.x0 + m.b.x1) / 2, (m.a.cy + m.b.cy) / 2, coreMed * 0.7, 0, Math.PI * 2); o.stroke(); o.lineWidth /= 1.6; }
+      if (m.type === 'grid') { // 9 משבצות סגולות על האות
+        const c = m.c, x0 = c.x0, y0 = c.bt, w = c.w, hh = c.y1 - c.bt + 1;
+        o.save(); o.strokeStyle = 'rgba(132,94,247,.85)'; o.lineWidth = Math.max(1.5, o.lineWidth * 0.6);
+        o.strokeRect(x0, y0, w, hh);
+        for (let k = 1; k < 3; k++) { o.beginPath(); o.moveTo(x0 + w * k / 3, y0); o.lineTo(x0 + w * k / 3, y0 + hh); o.moveTo(x0, y0 + hh * k / 3); o.lineTo(x0 + w, y0 + hh * k / 3); o.stroke(); }
+        o.restore();
+      }
       if (m.type === 'touch1') { o.strokeStyle = '#E03131'; o.lineWidth *= 1.6; box(m.c, '#E03131'); o.lineWidth /= 1.6; }
     }
     const thumb = document.createElement('canvas');
@@ -326,7 +370,14 @@ window.StamAnalyze = (function () {
     s_height: { label: 'גובה אחיד', rules: ['r9', 'r60'], tip: f => `${f.lowCount} אותיות יוצאות מקו הגגות או לא מגיעות לקו המושב. הן מסומנות בכתום.` },
     s_lines: { label: 'שורות ישרות', rules: ['r18', 'r22'], tip: f => `הגגות סוטים מקו ישר בממוצע ${Math.round(f.roof * 100)}% מגובה השורה. הקו המקווקו מראה את הכיוון.` },
     s_linegap: { label: 'בין שיטה לשיטה', rules: ['r1'], tip: f => `הרווח בין השורות הוא ${f.lgMed.toFixed(2)} מגובה השורה (הכלל: כמלא שיטה, כלומר 1).${f.lgCv > 0.15 ? ' וגם הוא לא אחיד בין השורות.' : ''}` },
-    s_weight: { label: 'משקלים אחידים', rules: ['r7', 'r8'], tip: f => `עובי הגגות משתנה בין האותיות (שונות ${Math.round(f.cvThick * 100)}%).` }
+    s_weight: { label: 'משקלים אחידים', rules: ['r7', 'r8'], tip: f => `עובי הגגות משתנה בין האותיות (שונות ${Math.round(f.cvThick * 100)}%).` },
+    s_grid: { label: '9 המשבצות', rules: ['r66', 'r67'], tip: f => {
+      const n = v => (Math.round(v * 10) / 10).toLocaleString('he-IL');
+      const parts = [`מדדתי ${f.gridN} אותיות רחבות. הרוחב שלהן ${n(f.gridW)} ע״ק (בלוח 3)`];
+      if (f.gridRoof) parts.push(`הגג ${n(f.gridRoof)} ע״ק (בלוח 1)`);
+      if (f.gridGap) parts.push(`החלל ${n(f.gridGap)} ע״ק (בלוח מעט יותר מ־1)`);
+      return parts.join(', ') + '.' + (f.gridMarks ? ` ${f.gridMarks} אותיות רחוקות מהריבוע מסומנות ב־9 משבצות סגולות.` : '');
+    } }
   };
 
   // קודם מנסים רק את אזור הקלף; אם התוצאה לא נראית כמו מזוזה שלמה (למשל נבחר דף אחר), בודקים את כל התמונה

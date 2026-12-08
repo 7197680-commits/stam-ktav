@@ -4,6 +4,8 @@
 window.StamCompare = (function () {
   const U = 14; // נקודות לע״ק אחד במסכות של הלוח
   const DESC = ['ך', 'ן', 'ף', 'ץ', 'ק'];
+  const TAGIN = 'גזטנןעצץש'; // שעטנ״ז ג״ץ
+  const SHARP = 'דהחרזוךןףץק'; // אותיות עם ירך שנגמרת בחוד
   const refCache = {};
 
   function ref(ch) {
@@ -161,6 +163,33 @@ window.StamCompare = (function () {
     const lowest = M => { for (let y = R.h - 1; y > Y[3]; y--) for (let x = 0; x < w; x++) if (M.at(x, y)) return (y - Y[3]) / U; return 0; };
     const dr = lowest(A);
     if (dr > 0.5) out.desc = { ref: dr, user: lowest(B) };
+    // תגין: גובה מעל ראש הגוף, וכמות הדיו בעיגול
+    const fr = frame(refM, w, R.h);
+    if (TAGIN.includes(ch) && fr) {
+      const tag = M => { let top = -1, area = 0; const lim = fr.top - Math.round(U * 0.15);
+        for (let y = 0; y < lim; y++) for (let x = Math.floor(X[0] - U); x <= Math.ceil(X[3] + U); x++) if (M.at(x, y)) { if (top < 0) top = y; area++; }
+        return { h: top < 0 ? 0 : (fr.top - top) / U, a: area / (U * U) }; };
+      const tr = tag(A), tu = tag(B);
+      if (tr.h > 0.5) { out.tagin = { ref: tr.h, user: tu.h }; if (tu.h) out.taghead = { ref: tr.a, user: tu.a }; }
+    }
+    // חדות: רוחב הקצה של הירך (החצי ע״ק האחרון) ביחס לרוחב הירך מעליו. בלוח הקצה צר מאוד
+    if (SHARP.includes(ch)) {
+      const lowPt = (M, xa, xb) => { for (let y = R.h - 1; y > Y[1]; y--) { const xs = []; for (let x = Math.max(0, xa); x <= Math.min(w - 1, xb); x++) if (M.at(x, y)) xs.push(x); if (xs.length) return { y, x: xs.reduce((p, q) => p + q, 0) / xs.length }; } return null; };
+      const runAt = (M, x, y) => { let c = -1; for (let d = 0; d <= U * 0.6; d++) { if (M.at(x + d, y)) { c = x + d; break; } if (M.at(x - d, y)) { c = x - d; break; } } if (c < 0) return 0; let a = c, b = c; while (M.at(a - 1, y)) a--; while (M.at(b + 1, y)) b++; return b - a + 1; };
+      const taper = (M, p) => {
+        if (!p) return null; const tip = [], body = [];
+        for (let y = Math.round(p.y - U * 0.5); y <= Math.round(p.y - U * 0.1); y++) tip.push(runAt(M, p.x, y));
+        for (let y = Math.round(p.y - U * 2); y <= Math.round(p.y - U * 1.2); y++) body.push(runAt(M, p.x, y));
+        const t = med(tip.filter(v => v > 0)), bd = med(body.filter(v => v > 0));
+        return t && bd ? t / bd : null;
+      };
+      const pr = lowPt(A, Math.floor(X[0] - U), Math.ceil(X[3] + U));
+      if (pr) {
+        const pu = lowPt(B, Math.floor(pr.x - U), Math.ceil(pr.x + U));
+        const a = taper(A, pr), b = taper(B, pu);
+        if (a && b) out.sharp = { ref: a, user: b };
+      }
+    }
     return out;
   }
 
@@ -179,7 +208,7 @@ window.StamCompare = (function () {
   }
 
   const f1 = v => (Math.round(v * 10) / 10).toLocaleString('he-IL');
-  const LABELS = { roof: 'עובי הגג', base: 'עובי המושב', gap: 'גובה החלל', width: 'רוחב האות', stroke: 'עובי הקווים', desc: 'אורך הירידה' };
+  const LABELS = { roof: 'עובי הגג', base: 'עובי המושב', gap: 'גובה החלל', width: 'רוחב האות', stroke: 'עובי הקווים', desc: 'אורך הירידה', sharp: 'חדות סוף הירך', tagin: 'גובה התגין', taghead: 'גודל עיגול התגין' };
   function gapsFrom(F, Z) {
     const g = [];
     const add = (key, sev, text, tip) => { if (sev > 0) g.push({ key, label: LABELS[key] || key, sev, text, tip }); };
@@ -189,6 +218,12 @@ window.StamCompare = (function () {
     if (F.width) { const d = F.width.user - F.width.ref; if (Math.abs(d) >= 0.25) add('width', Math.abs(d) / 0.6, `האות ${d > 0 ? 'רחבה' : 'צרה'} מדי: ${f1(F.width.user)} ע״ק, ובלוח ${f1(F.width.ref)}.`, d > 0 ? 'רוחב מוגזם פותח חללים גדולים בתוך האות.' : ''); }
     if (F.stroke) { const d = F.stroke.user - F.stroke.ref; if (Math.abs(d) >= 0.1 && Math.abs(d) / F.stroke.ref >= 0.3) add('stroke', Math.abs(d) / F.stroke.ref, `הקווים המאונכים ${d > 0 ? 'עבים' : 'דקים'} מדי: ${f1(F.stroke.user)} ע״ק, ובלוח ${f1(F.stroke.ref)}.`, 'בלוח הדפנות והקווים המאונכים דקים, כרבע עד שליש ע״ק.'); }
     if (F.desc) { const d = F.desc.user - F.desc.ref; if (Math.abs(d) >= 0.4) add('desc', Math.abs(d) / 1, `הירידה ${d > 0 ? 'ארוכה' : 'קצרה'} מדי: ${f1(F.desc.user)} ע״ק מתחת לקו, ובלוח ${f1(F.desc.ref)}.`, ''); }
+    if (F.sharp) { const d = F.sharp.user - F.sharp.ref; if (d >= 0.15 && F.sharp.user >= F.sharp.ref * 1.4) add('sharp', d / 0.4, `סוף הירך לא חד: הקצה ברוחב ${Math.round(F.sharp.user * 100)}% מהירך, ובלוח ${Math.round(F.sharp.ref * 100)}%.`, 'הירך צריכה להיגמר בחוד. בסוף הקו עוצרים, ומגלגלים את הקולמוס כך שרק הפינה שלו נוגעת.'); }
+    if (F.tagin) {
+      if (!F.tagin.user) add('tagin', 1.2, 'לא מצאתי תגין על האות. בלוח יש לה תגין.', 'אם יש תגין בצילום, צלם מקרוב יותר. תגין דקים מאוד לפעמים נעלמים בצילום.');
+      else { const d = F.tagin.user - F.tagin.ref; if (Math.abs(d) >= 0.3) add('tagin', Math.abs(d) / 0.6, `התגין ${d > 0 ? 'גבוהים' : 'נמוכים'} מדי: ${f1(F.tagin.user)} ע״ק מעל הגג, ובלוח ${f1(F.tagin.ref)}.`, 'התגין בגובה אחיד, כע״ק מעל הגג.'); }
+    }
+    if (F.taghead) { const d = F.taghead.user - F.taghead.ref; if (d > 0 && d / F.taghead.ref >= 0.35) add('taghead', d / F.taghead.ref, `עיגול התגין גדול מדי: יש בו פי ${f1(F.taghead.user / F.taghead.ref)} דיו מבלוח.`, 'העיגול שבראש התג קטן וחד. קיבלת על זה הערה אישית.'); }
     for (const z of Z) {
       if (z.miss >= 0.3 && z.miss >= z.extra) g.push({ key: z.key, label: z.label, sev: z.miss * 0.9, text: `חסר דיו ${z.key}: בלוח יש כאן דיו, ואצלך לא.`, tip: '' });
       else if (z.extra >= 0.3) g.push({ key: z.key, label: z.label, sev: z.extra * 0.9, text: `יש דיו מיותר ${z.key}: בלוח המקום הזה ריק.`, tip: '' });
