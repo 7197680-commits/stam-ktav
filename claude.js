@@ -186,9 +186,11 @@ window.StamAI = (function () {
   });
 
   // כרטיס בדף הבית
-  setTimeout(() => LazyApp.home(h => `<a class="card set" href="#/x/ask" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit">
+  const homeCard = () => LazyApp.home(h => `<a class="card set" href="#/x/ask" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit">
       <span style="font-size:30px">${h.icon('star')}</span>
-      <span><b>המורה של קלוד</b><br><span class="muted">${sample ? 'שאל כל שאלה על הכתב, עם צילום או בלי' : 'חוות דעת על הצילומים ושאלות על הכתב'}</span></span></a>`), 0);
+      <span><b>המורה של קלוד</b><br><span class="muted">${sample ? 'שאל כל שאלה על הכתב, עם צילום או בלי' : 'חוות דעת על הצילומים ושאלות על הכתב'}</span></span></a>`);
+  // אחרי שכל הכרטיסים האחרים נרשמו, כדי שהצעד הבא יופיע ראשון
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', homeCard); else homeCard();
 
   return {
     register(kind, fn) { kinds[kind] = fn; },
