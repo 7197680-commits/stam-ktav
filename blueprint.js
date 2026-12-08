@@ -238,6 +238,7 @@
     // שדות של התוכן הקבוע שמתעדכנים כשיוצאת גרסה חדשה (כל עוד לא שינית אותם בעצמך)
     builtInContent: { letters: ['chart', 'shape'], rules: ['title', 'text', 'category', 'letter', 'source', 'opinion'], areas: ['goal', 'opinion', 'how'] },
 
+    navParent: { areas: 'x-areas', checks: 'x-check', 'x-compare': 'x-check', 'x-shapes': 'x-areas' },
     extraNav: [{ view: 'areas', label: 'מעקב', icon: 'board' }, { view: 'check', label: 'בדיקה', icon: 'camera' }, { view: 'today', label: 'היום', icon: 'star' }],
 
     tables: [

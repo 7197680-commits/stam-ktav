@@ -122,11 +122,35 @@
     return out;
   }
 
+  // מאגר בדפדפן עם מקום גדול (IndexedDB). האחסון הישן (localStorage) מוגבל לכ־5 מגה, ותמונות ממלאות אותו מהר
+  const IDB = {
+    db: null,
+    open() {
+      return new Promise(res => {
+        try {
+          const rq = indexedDB.open('lazy-app', 1);
+          rq.onupgradeneeded = () => rq.result.createObjectStore('kv');
+          rq.onsuccess = () => res(rq.result); rq.onerror = () => res(null); rq.onblocked = () => res(null);
+        } catch { res(null); }
+      });
+    },
+    get(k) { return new Promise(res => { try { const rq = IDB.db.transaction('kv').objectStore('kv').get(k); rq.onsuccess = () => res(rq.result || null); rq.onerror = () => res(null); } catch { res(null); } }); },
+    set(k, v) { return new Promise(res => { try { const tx = IDB.db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = () => res(true); tx.onerror = tx.onabort = () => res(false); } catch { res(false); } }); }
+  };
+
   const Demo = {
-    load() {
+    async load() {
       if (PREVIEW) return { rows: seedRows(), settings: {} };
-      try { const s = JSON.parse(localStorage.getItem(STORE_KEY)); if (s && s.rows) { Demo.mergeBuiltIn(s); return s; } } catch { /* ריק */ }
-      const s = { rows: seedRows(), settings: {} };
+      IDB.db = await IDB.open();
+      let s = IDB.db ? await IDB.get(STORE_KEY) : null;
+      if (!s || !s.rows) {
+        try { s = JSON.parse(localStorage.getItem(STORE_KEY)); } catch { s = null; }
+        // מעבר חד־פעמי: מעתיקים למאגר הגדול, ורק אחרי שנשמר בהצלחה מפנים את הישן
+        if (s && s.rows && IDB.db && await IDB.set(STORE_KEY, s)) { try { localStorage.removeItem(STORE_KEY); } catch { /* ריק */ } }
+      }
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // שהדפדפן לא ימחק את הנתונים כשחסר מקום
+      if (s && s.rows) { Demo.mergeBuiltIn(s); return s; }
+      s = { rows: seedRows(), settings: {} };
       Demo.persist(s);
       return s;
     },
@@ -142,7 +166,7 @@
             if ((s.removed || []).includes(t.id + ':' + r.id)) continue;
             const { _sample, ...row } = r; list.push({ ...row, created_at: new Date().toISOString() }); changed = true;
           } else {
-            for (const k of Object.keys(r)) if (k !== '_sample' && (have[k] === undefined || have[k] === '')) { have[k] = r[k]; changed = true; }
+            for (const k of Object.keys(r)) if (k !== '_sample' && have[k] === undefined) { have[k] = r[k]; changed = true; } // רק שדות חדשים, לא מה שהמשתמש מחק בכוונה
             // שדות תוכן (לא מצב, לא הערות) מתעדכנים לגרסה החדשה, כל עוד המשתמש לא שינה אותם בעצמו
             const content = (BP.builtInContent || {})[t.id] || [];
             have._o = have._o || {};
@@ -157,8 +181,9 @@
       }
       if (changed) Demo.persist(s);
     },
-    persist(s = DB) {
+    async persist(s = DB) {
       if (PREVIEW) return true;
+      if (IDB.db && await IDB.set(STORE_KEY, s)) return true;
       try { localStorage.setItem(STORE_KEY, JSON.stringify(s)); return true; } catch { return false; }
     }
   };
@@ -176,8 +201,13 @@
         const { error } = await sb.from('records').upsert({ id, workspace_id: ws.id, table_name: tableId, data, updated_at: now });
         if (error) throw error;
       }
+      const before = existing ? { ...existing } : null;
       if (existing) Object.assign(existing, clean); else list.unshift(clean);
-      if (!LIVE && !Demo.persist()) throw new Error('הדפדפן לא הצליח לשמור. אולי התמונה גדולה מדי.');
+      if (!LIVE && !(await Demo.persist())) {
+        // לא נשמר: מחזירים את המצב הקודם, כדי שלא יוצג משהו שייעלם אחרי סגירה
+        if (existing) { for (const k of Object.keys(existing)) delete existing[k]; Object.assign(existing, before); } else list.splice(list.indexOf(clean), 1);
+        throw new Error('הטלפון לא הצליח לשמור. אולי נגמר המקום. כדאי לשמור גיבוי בהגדרות.');
+      }
       return clean;
     },
     async remove(tableId, id) {
@@ -308,6 +338,7 @@
       : `<div class="greet"><h1>${esc(hello)}${name ? ', ' + esc(name) : ''}</h1><p>${esc(new Date().toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' }))}</p></div>`;
     return `${theme === 'photo-immersive' ? '' : topHtml(DB.settings.name || BP.name)}
       ${header}
+      ${customHome.map(fn => fn(helpers) || '').join('')}
       <div class="kpis">${kpis}</div>
       <div class="quick">${BP.tables.map(t => `<a class="chip-btn" href="#/t/${t.id}/new">${icon('plus')}${esc(t.item)}</a>`).join('')}</div>
       ${focusT ? `<section class="section"><div class="section__head"><h2>${esc(dash.focus.label || 'מחכה לטיפול')}</h2><a href="#/t/${focusT.id}">הכל</a></div>
@@ -457,7 +488,7 @@
     const accent = DB.settings.accent || BP.brand?.accent || getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
     const hasSamples = BP.tables.some(t => (DB.rows[t.id] || []).some(r => r._sample));
     return `${topHtml('הגדרות')}
-      <section class="card set"><h3>העסק</h3>
+      <section class="card set"><h3>פרטים</h3>
         <div class="f"><label for="s-name">שם המערכת</label><input id="s-name" data-setting="name" value="${esc(DB.settings.name || BP.name)}"></div>
         <div class="f"><label for="s-owner">השם שלך</label><input id="s-owner" data-setting="owner" value="${esc(DB.settings.owner || BP.owner || '')}"></div>
       </section>
@@ -467,6 +498,12 @@
       </section>
       <section class="card set"><h3>ייצוא לאקסל</h3>
         <div class="btn-row" style="margin:0;flex-wrap:wrap">${BP.tables.map(t => `<button class="btn btn--ghost btn--sm" data-export="${t.id}">${icon('download')}${esc(t.label)}</button>`).join('')}</div>
+      </section>
+      <section class="card set"><h3>גיבוי</h3>
+        <p class="muted" style="margin-top:0">כל הנתונים נשמרים רק בטלפון הזה. כדאי לשמור גיבוי מדי פעם (למשל לגוגל דרייב), כדי שלא יאבדו אם הטלפון יוחלף.</p>
+        <p class="muted" data-usage></p>
+        <div class="btn-row" style="margin:0;flex-wrap:wrap"><button class="btn btn--ghost btn--sm" data-backup>${icon('download')}שמירת גיבוי לקובץ</button>
+        <label class="btn btn--ghost btn--sm" style="cursor:pointer">שחזור מגיבוי<input type="file" accept="application/json,.json" data-restore hidden></label></div>
       </section>
       <section class="card set"><h3>נתונים</h3>
         ${hasSamples ? `<button class="btn btn--ghost" data-clear-samples>מחיקת נתוני הדוגמה ותחילת עבודה</button>` : '<p class="muted">אין נתוני דוגמה. כל מה שכאן שלך.</p>'}
@@ -485,6 +522,7 @@
   // ובקובץ המבנה: extraNav: [{ view: 'report', label: 'דוח', icon: 'chart' }]
   const customViews = {};
   const customDetail = [];
+  const customHome = [];
   const helpers = {
     get rows() { return DB.rows; },
     get settings() { return DB.settings; },
@@ -496,6 +534,7 @@
     render: () => render()
   };
   window.LazyApp = {
+    home(fn) { customHome.push(fn); if (!location.hash || location.hash === '#/' ) { if (DB.rows && Object.keys(DB.rows).length) render(); } },
     detail(fn) { customDetail.push(fn); if (location.hash.startsWith('#/t/') && DB.rows && Object.keys(DB.rows).length) render(); },
     view(name, fn) { customViews[name] = fn; if (location.hash.startsWith('#/x/' + name) && DB.rows && Object.keys(DB.rows).length) render(); },
     helpers
@@ -508,19 +547,26 @@
     let active = 'home';
     if (parts[0] === 't' && T(parts[1])) {
       const t = T(parts[1]);
-      active = navTables().includes(t) ? t.id : 'more';
+      active = navTables().includes(t) ? t.id : (BP.navParent || {})[t.id] || 'more';
       if (parts[2] === 'new') html = views.form(t, null, params);
       else if (parts[2] && parts[3] === 'edit') html = views.form(t, parts[2], params);
       else if (parts[2]) html = views.detail(t, parts[2]);
       else html = views.list(t);
     } else if (parts[0] === 'x' && customViews[parts[1]]) {
-      active = 'x-' + parts[1];
+      active = (BP.navParent || {})['x-' + parts[1]] || 'x-' + parts[1];
       html = customViews[parts[1]](params, helpers);
     } else if (parts[0] === 'settings') { active = 'settings'; html = views.settings(); }
     else if (parts[0] === 'more') { active = 'more'; html = views.more(); }
     else html = views.home();
     const isForm = parts[2] === 'new' || parts[3] === 'edit';
     root.innerHTML = `<div class="app">${html}</div>${isForm ? '' : navHtml(active)}<div class="toast" role="status" aria-live="polite"><span></span><button hidden>ביטול</button></div>`;
+    const us = root.querySelector('[data-usage]');
+    if (us) {
+      const built = new Set(BP.tables.flatMap(t => (BP.samples?.[t.id] || []).map(r => r.id)));
+      const n = BP.tables.reduce((a, t) => a + (DB.rows[t.id] || []).filter(r => !r._sample && !built.has(r.id)).length, 0);
+      us.textContent = n ? `${n} רשומות שהוספת שמורות בטלפון.` : 'עוד לא הוספת רשומות משלך.';
+      if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(e => { if (e.usage) us.textContent += ` כל הנתונים תופסים ${(e.usage / 1048576).toFixed(1)} מגה.`; }).catch(() => {});
+    }
     if (!PREVIEW) window.scrollTo(0, 0);
   }
 
@@ -573,6 +619,14 @@
     if (el.hasAttribute('data-accent-reset')) { await api.saveSettings({ accent: '' }); applyTheme(); render(); return; }
     if (d.export) { exportCsv(T(d.export)); return; }
     if (d.rec !== undefined) { toggleRec(el); return; }
+    if (el.hasAttribute('data-backup')) {
+      const d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const blob = new Blob([JSON.stringify({ app: BP.id, at: d.toISOString(), rows: DB.rows, settings: DB.settings, removed: DB.removed || [] })], { type: 'application/json' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `גיבוי ${DB.settings.name || BP.name} ${day}.json`;
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      toast('הגיבוי נשמר בתיקיית ההורדות');
+      return;
+    }
     if (el.hasAttribute('data-clear-samples')) {
       for (const t of BP.tables) DB.rows[t.id] = (DB.rows[t.id] || []).filter(r => !r._sample);
       Demo.persist(); render(); toast('נתוני הדוגמה נמחקו. המערכת מוכנה לעבודה.');
@@ -586,6 +640,21 @@
     if (s) { await api.saveSettings({ [s.dataset.setting]: s.value.trim() }); toast('נשמר'); return; }
     const a = e.target.closest('[data-accent]');
     if (a) { await api.saveSettings({ accent: a.value }); applyTheme(); return; }
+    const rs = e.target.closest('[data-restore]');
+    if (rs && rs.files[0]) {
+      try {
+        const data = JSON.parse(await rs.files[0].text());
+        if (!data || data.app !== BP.id || !data.rows) throw new Error('הקובץ הזה הוא לא גיבוי של המערכת הזו');
+        const n = Object.values(data.rows).reduce((a, l) => a + l.length, 0);
+        if (!confirm(`בגיבוי יש ${n} רשומות, מ־${new Date(data.at).toLocaleDateString('he-IL')}. השחזור יחליף את כל מה שיש עכשיו בטלפון. להמשיך?`)) { rs.value = ''; return; }
+        DB.rows = data.rows; DB.settings = data.settings || {}; DB.removed = data.removed || [];
+        Demo.mergeBuiltIn(DB);
+        if (!(await Demo.persist())) throw new Error('השחזור לא נשמר');
+        applyTheme(); render(); toast('הגיבוי שוחזר');
+      } catch (err) { toast(err.message || 'השחזור נכשל'); }
+      rs.value = '';
+      return;
+    }
     const p = e.target.closest('[data-photo]');
     if (p && p.files[0]) {
       try {
@@ -733,7 +802,7 @@
   // ---------- הפעלה ----------
   async function start() {
     if (!LIVE || PREVIEW) {
-      DB = Demo.load();
+      DB = await Demo.load();
       applyTheme();
       render();
       window.addEventListener('hashchange', render);

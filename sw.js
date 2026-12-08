@@ -1,7 +1,7 @@
 // שומר את קבצי המערכת בטלפון, כדי שהיא תיפתח מהר גם עם קליטה חלשה.
-// הנתונים עצמם תמיד מגיעים מהענן.
-const CACHE = 'stam-ktav-v14';
-const SHELL = ['./', 'index.html', 'app.css?v=14', 'app.js?v=14', 'blueprint.js?v=14', 'config.js?v=14', 'custom.js?v=14', 'analyze.js?v=14', 'ref.js?v=14', 'compare.js?v=14', 'icon.svg', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest'];
+// הנתונים עצמם נשמרים בטלפון, במאגר נפרד.
+const CACHE = 'stam-ktav-v15';
+const SHELL = ['./', 'index.html', 'app.css?v=15', 'app.js?v=15', 'blueprint.js?v=15', 'config.js?v=15', 'custom.js?v=15', 'analyze.js?v=15', 'ref.js?v=15', 'compare.js?v=15', 'icon.svg', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -14,10 +14,11 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  // קודם הרשת, ואם אין קליטה, מהזיכרון
+  // קודם הרשת, ואם אין קליטה, מהזיכרון. שומרים רק תשובות תקינות, ודף הפתיחה נשמר בלי פרמטרים כדי שהזיכרון לא יתמלא
+  const nav = e.request.mode === 'navigate';
+  const key = nav ? new Request(new URL('./', location).href) : e.request;
   e.respondWith(fetch(e.request).then(res => {
-    const copy = res.clone();
-    caches.open(CACHE).then(c => c.put(e.request, copy));
+    if (res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(CACHE).then(c => c.put(key, copy)); }
     return res;
-  }).catch(() => caches.match(e.request)));
+  }).catch(() => caches.match(key).then(r => r || caches.match(e.request, { ignoreSearch: nav }))));
 });

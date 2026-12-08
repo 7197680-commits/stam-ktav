@@ -41,7 +41,7 @@
           <span style="display:flex;gap:14px"><a href="#/x/compare?letter=${encodeURIComponent(l.id)}">השוואה ללוח</a><a href="#/t/letters/${h.esc(l.id)}">לאות</a></span></div>
         <p class="muted" style="margin:0 0 10px">${h.esc(l.status)} · ${last ? 'תורגלה לאחרונה ' + h.esc(h.relDay(new Date(last).toISOString())) : 'עוד לא תורגלה'}</p>
         ${l.chart || l.shape ? `<div style="display:flex;gap:14px;align-items:flex-start;margin:0 0 12px">
-          ${l.chart ? `<img src="${h.esc(l.chart)}" alt="${h.esc(l.letter)} בלוח צורת האותיות" style="width:110px;flex:none;border-radius:12px;border:1px solid var(--line)">` : ''}
+          ${l.chart ? `<img src="${h.esc(l.chart)}" data-zoom alt="${h.esc(l.letter)} בלוח צורת האותיות" style="width:110px;flex:none;border-radius:12px;border:1px solid var(--line);cursor:zoom-in">` : ''}
           ${l.shape ? `<p style="margin:0;font-size:16px"><b>על 9 המשבצות: </b>${h.esc(l.shape)}</p>` : ''}
         </div>` : ''}
         ${window.StamFixNotes ? window.StamFixNotes(h, l.id) : ''}
@@ -59,6 +59,7 @@
     const empty = !weak.length && !tech && !general;
     return `${h.top('מה לתרגל היום', 'לפי האותיות הכי חלשות שלך והכללים מהחומרים')}
       ${empty ? `<div class="empty"><b>אין כרגע מה לתרגל</b>סמנת את כל הכללים כ"הופנם". כל הכבוד. אפשר לסמן אות כ"צריך עבודה" כדי שתחזור לכאן.</div>` : ''}
+      ${window.StamTodayArea ? window.StamTodayArea(h) : ''}
       ${weak.length ? `<h2 style="margin:8px 0 12px">שתי אותיות להיום</h2>${weak.map(letterBlock).join('')}` : ''}
       <a class="card set" href="#/x/shapes" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit"><span style="font-size:30px">${h.icon('file')}</span><span><b>לוח צורת האותיות</b><br><span class="muted">כל האותיות על 9 המשבצות, עם הדקויות של כל אחת</span></span></a>
       <a class="card set" href="#/x/compare" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit"><span style="font-size:30px">${h.icon('camera')}</span><span><b>השוואת אות ללוח</b><br><span class="muted">מצלמים אות אחת, ומקבלים את הפערים מהלוח</span></span></a>
@@ -211,6 +212,7 @@
     };
     try {
       await h.save('checks', row);
+      if (window.StamSyncAreas) window.StamSyncAreas(h);
       state = { busy: false, result: null, error: '' };
       h.render(); h.toast('הבדיקה נשמרה');
     } catch (err) { h.toast(err.message || 'השמירה נכשלה'); }
@@ -346,6 +348,16 @@
   }
 
   const setOf = () => st.area ? AREA_CMP[st.area].set.split('') : [st.ch];
+  // האות (או התחום) מקבלים מצב לפי ההשוואה האחרונה, ואת הצילום אם הוא הכי טוב עד עכשיו
+  async function bestOf(h, table, rid, r, mine, photoOnly) {
+    const row = (h.rows[table] || []).find(x => x.id === rid); if (!row) return;
+    const prev = (h.rows.practices || []).filter(p => mine(p) && p.match !== '' && p.match != null).map(p => Number(p.match));
+    const best = Math.max(0, ...prev);
+    const patch = {};
+    if (!photoOnly) { const stt = r.match >= 80 ? 'טוב' : r.match >= 60 ? 'בשיפור' : 'צריך עבודה'; if (row.status !== stt) patch.status = stt; }
+    if (!row.photo || r.match >= best) patch.photo = r.userImg;
+    if (Object.keys(patch).length) { try { await h.save(table, { ...row, ...patch }); } catch (e) { /* לא קריטי */ } }
+  }
   async function run(opt) {
     const h = LazyApp.helpers;
     st.busy = true; st.error = ''; h.render();
@@ -394,6 +406,9 @@
           s_roof: sc('roof'), s_base: sc('base'), s_gap: sc('gap'), s_width: sc('width'), s_stroke: sc('stroke'),
           s_sharp: F.sharp ? Math.max(0, Math.round(100 - Math.max(0, F.sharp.user - F.sharp.ref - 0.1) / F.sharp.ref * 100)) : '', s_tagin: F.tagin ? (F.tagin.user ? Math.round(((sc('tagin') || 0) + (F.taghead ? sc('taghead') || 0 : sc('tagin') || 0)) / 2) : 0) : '',
           feel: r.match >= 80 ? 'הצליח' : r.match >= 60 ? 'בסדר' : 'קשה', photo: r.userImg, notes: gaps.length ? 'מה לתקן: ' + gaps.map((g, i) => `${i + 1}. ${g.text}`).join(' ') : 'בלי פערים משמעותיים מול הלוח.' });
+        await bestOf(h, 'letters', id, r, p => p.letter === id);
+        if (st.area) await bestOf(h, 'areas', st.area, r, p => p.area === st.area, true);
+        if (window.StamSyncAreas) window.StamSyncAreas(h);
         if (st.url) URL.revokeObjectURL(st.url);
         st = fresh(st.ch, st.area);
         h.render(); h.toast('נשמר כתרגול');
@@ -471,7 +486,56 @@
   }
   const delta = d => d > 0 ? `<b style="color:var(--c-green)">+${d}</b>` : d < 0 ? `<b style="color:var(--c-red)">${d}</b>` : '<span class="muted">0</span>';
 
+  const stOf = v => v >= 80 ? 'טוב' : v >= 60 ? 'בשיפור' : 'צריך עבודה';
+  // "איפה אני עומד" בכל תחום מתעדכן לבד לפי המדידה האחרונה
+  function syncAreas(h) {
+    for (const a of h.rows.areas || []) {
+      const pts = series(h, a.id); if (!pts.length) continue;
+      const want = stOf(pts[pts.length - 1].v);
+      if (a.status !== want) h.save('areas', { ...a, status: want }).catch(() => {});
+    }
+  }
+  window.StamSyncAreas = syncAreas;
+  const measureHref = id => { const A = AREAS[id] || { src: 'self' }; return A.src === 'check' ? '#/x/check' : A.src === 'cmp' ? `#/x/compare?area=${encodeURIComponent(id)}` : `#/t/practices/new?area=${encodeURIComponent(id)}&when=${iso()}&focus=${encodeURIComponent(FOCUS[id] || 'צורת אות')}`; };
+  const actLabel = id => ({ check: 'בדיקת מזוזה', cmp: 'צילום ובדיקה' })[(AREAS[id] || {}).src] || 'רישום תרגול';
+  const weakestArea = h => (h.rows.areas || []).map(a => ({ a, pts: series(h, a.id) })).filter(x => x.pts.length).sort((x, y) => x.pts[x.pts.length - 1].v - y.pts[y.pts.length - 1].v)[0];
+
+  // דף הבית: הצעד הבא, רצף ימי תרגול, ומתי הייתה בדיקת המזוזה האחרונה
+  LazyApp.home(h => {
+    syncAreas(h);
+    const days = new Set((h.rows.practices || []).filter(p => !p._sample && p.when).map(p => String(p.when).slice(0, 10)));
+    const key = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    let streak = 0; const d = new Date(); if (!days.has(key(d))) d.setDate(d.getDate() - 1);
+    while (days.has(key(d))) { streak++; d.setDate(d.getDate() - 1); }
+    const checks = (h.rows.checks || []).filter(c => !c._sample && c.when).sort(byTime);
+    const lastCheck = checks[checks.length - 1];
+    const sinceCheck = lastCheck ? Math.round((new Date(iso()) - new Date(String(lastCheck.when).slice(0, 10))) / 864e5) : null;
+    const w = weakestArea(h);
+    const body = w ? `<p style="margin:0 0 4px">הכי חשוב לעבוד עליו עכשיו: <b>${h.esc(w.a.name)}</b> <b style="color:${color(w.pts[w.pts.length - 1].v)}">(${w.pts[w.pts.length - 1].v})</b></p>
+        <p class="muted" style="margin:0 0 12px;font-size:15px">${h.esc(w.a.how || '')}</p>
+        <a class="btn" href="${measureHref(w.a.id)}" style="width:100%">${h.icon('camera')}${actLabel(w.a.id)}: ${h.esc(w.a.name)}</a>`
+      : `<p style="margin:0 0 12px">עוד אין מדידות. כדאי להתחיל בבדיקת מזוזה: מצלמים את כל המזוזה, ומקבלים ציון לכל תחום ומה הכי חשוב לשפר.</p>
+        <a class="btn" href="#/x/check" style="width:100%">${h.icon('camera')}בדיקת מזוזה ראשונה</a>`;
+    return `<section class="card set" style="border:2px solid var(--accent)">
+        <h2 style="margin:0 0 8px">הצעד הבא שלך</h2>${body}
+        <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap">
+          <a class="btn btn--ghost btn--sm" href="#/x/today">מה לתרגל היום</a><a class="btn btn--ghost btn--sm" href="#/x/areas">כל התחומים</a></div>
+        <p class="muted" style="margin:12px 0 0;font-size:15px">${streak ? `רצף של <b>${streak}</b> ${streak === 1 ? 'יום' : 'ימים'} עם תרגול.` : 'היום עוד לא נרשם תרגול.'}
+          ${sinceCheck == null ? '' : sinceCheck >= 14 ? ` עברו ${sinceCheck} ימים מבדיקת המזוזה האחרונה. כדאי לבדוק שוב ולראות התקדמות.` : ` בדיקת מזוזה אחרונה: ${h.esc(h.relDay(lastCheck.when))}.`}</p>
+      </section>`;
+  });
+
+  // מסך "היום": התחום הכי חלש, עם התרגיל שלו
+  window.StamTodayArea = h => {
+    const w = weakestArea(h); if (!w) return '';
+    const v = w.pts[w.pts.length - 1].v;
+    return `<section class="card set"><div class="section__head"><h2>התחום להיום: ${h.esc(w.a.name)}</h2><a href="#/t/areas/${h.esc(w.a.id)}">לתחום</a></div>
+      <p style="margin:0 0 6px">הציון האחרון: <b style="color:${color(v)}">${v}</b>. ${h.esc(w.a.how || '')}</p>
+      <a class="btn" href="${measureHref(w.a.id)}" style="width:100%;margin-top:8px">${h.icon('camera')}${AREAS[w.a.id] && AREAS[w.a.id].src !== 'self' ? 'צילום ובדיקה אחרי התרגול' : 'רישום התרגול וציון'}</a></section>`;
+  };
+
   LazyApp.view('areas', (params, h) => {
+    syncAreas(h);
     const areas = h.rows.areas || [];
     const data = areas.map(a => ({ a, pts: series(h, a.id), cfg: AREAS[a.id] || { src: 'self' } }));
     const measured = data.filter(x => x.pts.length);
@@ -554,6 +618,7 @@
     const img = ov.querySelector('img');
     ov.querySelector('[data-z="save"]').href = src;
     document.body.appendChild(ov);
+    try { history.pushState({ zoom: 1 }, ''); } catch (e) { /* ריק */ }
     let s = 1, tx = 0, ty = 0, base = { w: 0, h: 0 };
     const apply = () => { img.style.transform = `translate(${tx}px,${ty}px) scale(${s})`; };
     img.onload = () => {
@@ -587,12 +652,13 @@
     });
   }
   const btn = 'width:44px;height:44px;border-radius:999px;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:22px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;cursor:pointer';
-  function close() { if (ov) { ov.remove(); ov = null; } }
+  function close(fromBack) { if (!ov) return; ov.remove(); ov = null; if (!fromBack && history.state && history.state.zoom) history.back(); }
+  window.addEventListener('popstate', () => close(true));
   document.addEventListener('click', e => {
     const img = e.target.closest('img[data-zoom], .fields dd img');
     if (!img || ov) return;
     e.preventDefault(); e.stopPropagation(); open(img.src, img.alt);
   }, true);
   document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
-  window.addEventListener('hashchange', close);
+  window.addEventListener('hashchange', () => close(true));
 })();
