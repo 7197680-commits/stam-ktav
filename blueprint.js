@@ -273,6 +273,7 @@
           { id: 'goal', label: 'היעד לפי החומרים', type: 'longtext' },
           { id: 'opinion', label: 'חוות הדעת שלי', type: 'longtext' },
           { id: 'how', label: 'איך מתרגלים', type: 'longtext' },
+          { id: 'photo', label: 'הצילום הכי טוב שלי', type: 'photo' },
           { id: 'notes', label: 'הערות שלי', type: 'longtext' }
         ]
       },

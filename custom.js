@@ -163,7 +163,8 @@
           </div>`).join('') : `<div class="empty"><b>הכל נראה אחיד</b>בכל המדדים יצא ציון 90 ומעלה.</div>`}
         </section>
         <section class="card set"><h3 style="margin-top:0">הצילום עם הסימונים</h3>
-          <img src="${r.image}" alt="הצילום עם סימונים" style="width:100%;border-radius:12px">
+          <img src="${r.image}" data-zoom alt="הצילום עם סימונים" style="width:100%;border-radius:12px;cursor:zoom-in">
+          <p class="muted" style="font-size:14px;margin:6px 0 0">לחיצה על התמונה פותחת אותה בגדול, ואפשר להגדיל באצבעות.</p>
           <p class="muted" style="font-size:14px;margin:8px 0 0">כתום: אות נמוכה או קצרה מהשורה · צהוב: מרווח צפוף או רחוק מדי · סגול: אות רחוקה מ־9 המשבצות · אדום: נראה נוגע · טורקיז: קו הגגות</p>
         </section>
         <button class="btn" data-check-save style="width:100%">${h.icon('check')}שמירת הבדיקה להתקדמות</button>
@@ -223,13 +224,26 @@
   const ORDER = 'אבגדהוזחטיכךלמםנןסעפףצץקרשת'.split('');
   const GAP_AREA = { roof: 'a-roofs', base: 'a-roofs', gap: 'a-width', width: 'a-width', stroke: 'a-strokes', desc: 'a-legs', sharp: 'a-sharp', tagin: 'a-tagin', taghead: 'a-tagin' };
   const GAP_RULES = { roof: ['r67', 'r73'], base: ['r67', 'r73'], gap: ['r67'], width: ['r66'], stroke: ['r73'], desc: ['r70'], sharp: ['r13', 'r14'], tagin: ['r6', 'r15'], taghead: ['r15', 'r6'] };
-  let st = { ch: 'ב', file: null, url: '', busy: false, result: null, error: '' };
+  // צילום לתחום: אילו אותיות מתאימות להדגמה, ואילו מדידות שייכות לתחום
+  const AREA_CMP = {
+    'a-legs': { set: 'דהחתרזךןףץק', keys: ['desc', 'sharp'] },
+    'a-sharp': { set: 'דהחרזוךןףץק', keys: ['sharp'] },
+    'a-tagin': { set: 'שעטנזגצץן', keys: ['tagin', 'taghead'] },
+    'a-roofs': { set: 'בכמסטפ', keys: ['roof', 'base'] },
+    'a-width': { set: 'בכמסט', keys: ['width', 'gap'] },
+    'a-strokes': { set: 'שבכמסט', keys: ['stroke'] },
+    'a-shape': { set: ORDER.join(''), keys: ['roof', 'base', 'gap', 'width', 'stroke'] }
+  };
+  window.STAM_AREA_CMP = AREA_CMP;
+  const fresh = (ch, area) => ({ ch, area: area || '', file: null, url: '', busy: false, result: null, results: null, tap: false, error: '' });
+  let st = fresh('ב');
   const iso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   const color = s => s >= 80 ? 'var(--c-green)' : s >= 60 ? 'var(--c-yellow)' : 'var(--c-red)';
   const fixesOf = (h, id) => (h.rows.fixes || []).filter(f => f.letter === id);
   const ignored = (h, id) => new Set(fixesOf(h, id).filter(f => f.kind === 'לא לסמן יותר').map(f => f.about));
   const newFix = (id, about, kind) => `#/t/fixes/new?letter=${encodeURIComponent(id)}&about=${encodeURIComponent(about)}&kind=${encodeURIComponent(kind)}`;
   const audio = f => f.audio ? `<audio controls preload="none" src="${f.audio}" style="width:100%;margin-top:6px"></audio>` : '';
+  const f1 = v => (Math.round(v * 10) / 10).toLocaleString('he-IL');
 
   // התיקונים של האות שמשנים את התיאור שלה. משמש גם במסכים אחרים.
   window.StamFixNotes = (h, id) => {
@@ -239,37 +253,40 @@
   };
 
   LazyApp.view('compare', (params, h) => {
-    const q = params.get('letter');
-    if (q) { const ch = q.replace(/^l-/, ''); if (ch !== st.ch && ORDER.includes(ch)) st = { ch, file: null, url: '', busy: false, result: null, error: '' }; }
+    const qa = params.get('area'), q = params.get('letter');
+    if (qa && AREA_CMP[qa]) { if (st.area !== qa) st = fresh(AREA_CMP[qa].set[0], qa); }
+    else { const ch = q ? q.replace(/^l-/, '') : st.ch; if (st.area || (ch !== st.ch && ORDER.includes(ch))) st = fresh(ORDER.includes(ch) ? ch : 'ב'); }
+    const AR = st.area ? (h.rows.areas || []).find(a => a.id === st.area) : null;
     const id = 'l-' + st.ch;
     const L = (h.rows.letters || []).find(l => l.id === id) || { letter: st.ch };
     const rules = h.rows.rules || [];
     const picker = `<section class="card set"><h3 style="margin-top:0">איזו אות?</h3>
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:6px">${ORDER.map(c => `<a href="#/x/compare?letter=${encodeURIComponent('l-' + c)}" style="display:flex;align-items:center;justify-content:center;height:46px;border-radius:10px;text-decoration:none;font-size:26px;font-family:'Frank Ruhl Libre','David',serif;${c === st.ch ? 'background:var(--accent);color:#fff' : 'border:1px solid var(--line);color:inherit'}">${c}</a>`).join('')}</div></section>`;
-    const desc = `<section class="card set"><div style="display:flex;gap:14px;align-items:flex-start">
-        ${L.chart ? `<img src="${h.esc(L.chart)}" alt="${h.esc(st.ch)} בלוח" style="width:96px;flex:none;border-radius:12px;border:1px solid var(--line)">` : ''}
+    const desc = AR ? `<section class="card set"><b style="font-size:18px">${h.esc(AR.name)}: היעד</b><p style="margin:4px 0 0">${h.esc(AR.goal || '')}</p>
+        <p class="muted" style="margin:8px 0 0;font-size:15px">צלם שורה או כמה מילים. אני אמצא לבד את האות שהכי מתאימה להדגמה (${AREA_CMP[st.area].set.length > 20 ? 'מכל האותיות' : 'מתוך ' + AREA_CMP[st.area].set.split('').join(' ')}), ואמדוד עליה את התחום.</p></section>`
+      : `<section class="card set"><div style="display:flex;gap:14px;align-items:flex-start">
+        ${L.chart ? `<img src="${h.esc(L.chart)}" data-zoom alt="${h.esc(st.ch)} בלוח" style="width:96px;flex:none;border-radius:12px;border:1px solid var(--line)">` : ''}
         <div><b style="font-size:18px">${h.esc(L.name || st.ch)} בלוח</b><p style="margin:4px 0 0;font-size:16px">${h.esc(L.shape || '')}</p></div></div>
         ${window.StamFixNotes(h, id)}
         <a href="${newFix(id, 'התיאור של האות', 'התיאור לא נכון')}" class="muted" style="display:inline-block;margin-top:10px;font-size:15px">התיאור לא מדויק? תקן אותי</a></section>`;
 
     let body = '';
-    if (st.busy) body = `<section class="card set" style="text-align:center"><b>מניח את האות שלך על הלוח...</b></section>`;
-    else if (st.result) body = resultHtml(h, id, L, rules);
-    else if (st.url) body = `<section class="card set"><h3 style="margin-top:0">גע באות ${h.esc(st.ch)} בתמונה</h3>
-        <p class="muted" style="margin:0 0 10px">ככה אני יודע איזו אות לקחת, גם אם יש לידה אותיות אחרות.</p>
+    if (st.busy) body = `<section class="card set" style="text-align:center"><b>${st.tap ? 'מניח את האות שלך על הלוח...' : 'מחפש בצילום את האות הכי מתאימה...'}</b><p class="muted" style="margin:6px 0 0">זה יכול לקחת כמה שניות.</p></section>`;
+    else if (st.result) body = resultHtml(h, 'l-' + st.result.letter, rules, AR);
+    else if (st.url) body = `<section class="card set"><h3 style="margin-top:0">${AR ? 'גע באות שבה למדוד' : `גע באות ${h.esc(st.ch)} בתמונה`}</h3>
+        ${st.error ? `<p style="color:var(--c-red);font-weight:700;margin:0 0 8px">${h.esc(st.error)}</p>` : ''}
         <img src="${st.url}" data-cmp-tap alt="הצילום שלך" style="width:100%;border-radius:12px;cursor:crosshair;touch-action:manipulation">
-        ${st.error ? `<p style="color:var(--c-red);font-weight:700">${h.esc(st.error)}</p>` : ''}
         <button class="btn btn--ghost" data-cmp-reset style="width:100%;margin-top:10px">צילום אחר</button></section>`;
-    else body = `<section class="card set"><h3 style="margin-top:0">איך מצלמים אות</h3>
-        <p style="margin:0">מקרוב, מלמעלה וישר, באור טוב. האות צריכה להיות חדה וגדולה בתמונה. אפשר גם צילום של שורה שלמה: אחר כך נוגעים באות.</p></section>
+    else body = `<section class="card set"><h3 style="margin-top:0">איך מצלמים</h3>
+        <p style="margin:0">מקרוב, מלמעלה וישר, באור טוב. אפשר אות אחת, או שורה שלמה: ${AR ? 'אני אמצא לבד את האות הכי מתאימה' : `אני אמצא לבד את ה${h.esc(st.ch)} הכי ברורה`}.</p></section>
         ${st.error ? `<section class="card set" style="border:2px solid var(--c-red)"><b>${h.esc(st.error)}</b></section>` : ''}
-        <label class="btn" style="width:100%;cursor:pointer">${h.icon('camera')}צילום או בחירת תמונה של ${h.esc(st.ch)}<input type="file" accept="image/*" data-cmp-file hidden></label>`;
+        <label class="btn" style="width:100%;cursor:pointer">${h.icon('camera')}${AR ? 'צילום או בחירת תמונה' : 'צילום או בחירת תמונה של ' + h.esc(st.ch)}<input type="file" accept="image/*" data-cmp-file hidden></label>`;
 
-    return `${h.top('השוואה ללוח', 'האות שלך על 9 המשבצות של הלוח')}
-      ${st.result || st.url ? '' : picker}
-      ${desc}
+    return `${h.top(AR ? 'צילום לתחום: ' + AR.name : 'השוואה ללוח', AR ? 'האות הכי מתאימה מהצילום, על 9 המשבצות' : 'האות שלך על 9 המשבצות של הלוח')}
+      ${st.result || st.url || AR ? '' : picker}
+      ${st.result ? '' : desc}
       ${body}
-      ${st.busy || st.result || st.url ? '' : historyHtml(h, id)}
+      ${st.busy || st.result || st.url || AR ? '' : historyHtml(h, id)}
       <p class="muted" style="font-size:14px">ההשוואה נעשית בתוך הטלפון, בלי אינטרנט. היא מודדת צורה ועובי מול הלוח, ולא בודקת כשרות.</p>
       <div style="height:90px"></div>`;
   });
@@ -282,51 +299,69 @@
       <p class="muted" style="margin:6px 0 0;font-size:14px">${ps.length} השוואות שמורות של האות הזו.</p></section>`;
   }
 
-  function resultHtml(h, id, L, rules) {
-    const r = st.result;
+  function resultHtml(h, id, rules, AR) {
+    const r = st.result, ch = r.letter;
     const ign = ignored(h, id);
-    const shown = r.gaps.filter(g => !ign.has(g.label));
+    const keys = AR ? AREA_CMP[AR.id].keys : [];
+    const shown = r.gaps.filter(g => !ign.has(g.label)).sort((a, b) => (keys.includes(b.key) ? 1 : 0) - (keys.includes(a.key) ? 1 : 0));
     const hidden = r.gaps.length - shown.length;
     const top = shown.slice(0, 3), rest = shown.slice(3);
     const ruleLink = rr => `<a class="item" href="#/t/rules/${h.esc(rr.id)}"><span class="item__main"><b>${h.esc(rr.title)}</b><small>${h.esc(rr.text || '')}</small></span></a>`;
     const rulesFor = g => (GAP_RULES[g.key] || ['r66']).map(x => rules.find(rr => rr.id === x)).filter(Boolean);
-    const img = (src, cap) => `<figure style="margin:0;text-align:center"><img src="${src}" alt="${cap}" style="width:100%;border-radius:10px;border:1px solid var(--line)"><figcaption style="font-size:14px;margin-top:4px"><b>${cap}</b></figcaption></figure>`;
-    const letterRules = rules.filter(rr => rr.letter === id || (rr.category === 'מבנה 9 המשבצות' && (rr.title + rr.text).includes(st.ch + '׳'))).slice(0, 4);
+    const letterRules = rules.filter(rr => rr.letter === id || (rr.category === 'מבנה 9 המשבצות' && (rr.title + rr.text).includes(ch + '׳'))).slice(0, 4);
     const fx = fixesOf(h, id);
+    const unit = k => k === 'sharp' ? '' : k === 'taghead' ? '' : ' ע״ק';
+    const val = (k, v) => k === 'sharp' ? Math.round(v * 100) + '%' : f1(v) + unit(k);
+    const NAMES = { ...C.LABELS, sharp: 'רוחב קצה הירך (פחות = חד יותר)', taghead: 'כמות הדיו בעיגול התגין' };
+    const areaRows = keys.filter(k => r.features[k]).map(k => { const F = r.features[k]; return `<div style="display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px"><span>${h.esc(NAMES[k] || k)}</span><span>אצלך <b>${val(k, F.user)}</b> · בלוח <b>${val(k, F.ref)}</b></span></div>`; }).join('');
+    const others = (st.results || []).filter(x => x !== r);
     return `<section class="card set">
-        <div style="display:flex;align-items:baseline;gap:10px"><b style="font-size:48px;line-height:1;color:${color(r.match)}">${r.match}%</b><span>התאמה לאות שבלוח</span></div>
-        <div style="height:10px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:10px"><div style="height:100%;width:${r.match}%;background:${color(r.match)}"></div></div>
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px;direction:rtl">
-          ${img(r.refImg, 'בלוח')}${img(r.userImg, 'שלך')}${img(r.overlayImg, 'ההבדל')}
-        </div>
-        <p class="muted" style="font-size:14px;margin:8px 0 0">הקווים האדומים הם 9 המשבצות של הלוח. בתמונת ההבדל: שחור = כמו בלוח, <b style="color:#E5484D">אדום</b> = חסר אצלך, <b style="color:#F0A020">כתום</b> = מיותר אצלך.</p>
+        ${st.tap ? '' : `<p style="margin:0 0 8px;font-size:15px">${AR ? 'האות שבחרתי להדגמה' : 'מצאתי את האות בצילום'}: <b style="font-size:22px;font-family:'Frank Ruhl Libre','David',serif">${h.esc(ch)}</b></p>`}
+        <div style="display:flex;align-items:baseline;gap:10px"><b style="font-size:48px;line-height:1;color:${color(r.match)}">${r.match}%</b><span>התאמה ל${h.esc(ch)} שבלוח</span></div>
+        <img src="${r.summaryImg}" data-zoom alt="התוצאה: הצילום, הלוח, האות שלך וההבדל" style="width:100%;border-radius:12px;border:1px solid var(--line);margin-top:12px;cursor:zoom-in">
+        <p class="muted" style="font-size:14px;margin:6px 0 0">${h.icon('search')} לחיצה על התמונה פותחת אותה בגדול. אפשר להגדיל באצבעות, ולשמור אותה בטלפון.</p>
+        ${others.length ? `<p style="margin:12px 0 6px;font-size:15px"><b>${AR ? 'עוד אותיות שמצאתי בצילום' : `עוד ${h.esc(ch)} שמצאתי בצילום`}:</b> <span class="muted">לחיצה מחליפה</span></p><div style="display:flex;flex-wrap:wrap;gap:8px">${others.map(o => `<button class="chip-btn" data-cmp-pick="${st.results.indexOf(o)}"><span style="font-size:20px;font-family:'Frank Ruhl Libre','David',serif">${h.esc(o.letter)}</span><em>${o.match}%</em></button>`).join('')}</div>` : ''}
+        <button class="btn btn--ghost btn--sm" data-cmp-tapmode style="margin-top:12px">לא האות שרציתי? גע בה בתמונה</button>
       </section>
+      ${AR ? `<section class="card set"><h3 style="margin-top:0">${h.esc(AR.name)}: המדידה על ה${h.esc(ch)}</h3>${areaRows || `<p class="muted" style="margin:0">באות הזו אין מדידה ישירה של התחום. כדאי לצלם אות מתוך ${AREA_CMP[AR.id].set.split('').join(' ')}.</p>`}
+        <a href="#/t/areas/${h.esc(AR.id)}" style="display:inline-block;margin-top:10px;font-size:15px">ההתקדמות שלך בתחום</a></section>` : ''}
       <section class="section"><div class="section__head"><h2>הכי חשוב לתקן</h2></div>
         ${top.length ? top.map((g, i) => `<div class="card set">
           <b style="font-size:18px">${i + 1}. ${h.esc(g.label)}</b>
           <p style="margin:6px 0 4px">${h.esc(g.text)}</p>
           ${g.tip ? `<p class="muted" style="margin:0 0 8px">${h.esc(g.tip)}</p>` : ''}
           <div class="list">${rulesFor(g).map(ruleLink).join('')}</div>
-          ${GAP_AREA[g.key] ? `<a href="#/t/areas/${GAP_AREA[g.key]}" style="display:inline-block;margin-top:8px;font-size:15px">ההתקדמות שלך בתחום הזה</a><br>` : ''}
+          ${GAP_AREA[g.key] && (!AR || GAP_AREA[g.key] !== AR.id) ? `<a href="#/t/areas/${GAP_AREA[g.key]}" style="display:inline-block;margin-top:8px;font-size:15px">ההתקדמות שלך בתחום הזה</a><br>` : ''}
           <a class="btn btn--ghost btn--sm" href="${newFix(id, g.label, 'לא לסמן יותר')}" style="margin-top:10px">${h.icon('mic')}המערכת טועה כאן? תסביר לי</a>
         </div>`).join('') : `<div class="empty"><b>לא מצאתי פערים משמעותיים</b>האות שלך יושבת על המשבצות כמו בלוח.</div>`}
         ${rest.length ? `<details class="card set"><summary><b>עוד ${rest.length} הבדלים קטנים</b></summary><div class="list" style="margin-top:8px">${rest.map(g => `<div class="item"><span class="item__main"><b>${h.esc(g.label)}</b><small>${h.esc(g.text)}</small></span><a href="${newFix(id, g.label, 'לא לסמן יותר')}" style="font-size:14px;flex:none">טעות?</a></div>`).join('')}</div></details>` : ''}
         ${hidden ? `<p class="muted" style="font-size:14px">${hidden === 1 ? 'הבדל אחד לא מוצג' : hidden + ' הבדלים לא מוצגים'}, כי סימנת שהמערכת טועה בהם.</p>` : ''}
       </section>
-      ${letterRules.length ? `<section class="section"><div class="section__head"><h2>הכללים של ${h.esc(st.ch)} מהחומרים</h2></div><div class="list">${letterRules.map(ruleLink).join('')}</div></section>` : ''}
+      ${letterRules.length ? `<section class="section"><div class="section__head"><h2>הכללים של ${h.esc(ch)} מהחומרים</h2></div><div class="list">${letterRules.map(ruleLink).join('')}</div></section>` : ''}
       ${fx.length ? `<section class="section"><div class="section__head"><h2>התיקונים שלך לאות הזו</h2><a href="${newFix(id, 'אחר', 'הערה')}">+ תיקון</a></div>
         ${fx.map(f => `<a class="card set" href="#/t/fixes/${h.esc(f.id)}" style="display:block;text-decoration:none;color:inherit"><b>${h.esc(f.about)}</b> · <span class="muted">${h.esc(f.kind || '')}</span>${f.text ? `<p style="margin:4px 0 0">${h.esc(f.text)}</p>` : ''}${f.audio ? '<p class="muted" style="margin:4px 0 0">יש הקלטה</p>' : ''}</a>`).join('')}</section>` : ''}
       <button class="btn" data-cmp-save style="width:100%">${h.icon('check')}שמירה כתרגול, כדי לראות התקדמות</button>
-      <button class="btn btn--ghost" data-cmp-reset style="width:100%;margin-top:10px">צילום אחר של ${h.esc(st.ch)}</button>
+      <button class="btn btn--ghost" data-cmp-reset style="width:100%;margin-top:10px">צילום אחר</button>
       <a class="btn btn--ghost" href="${newFix(id, 'אחר', 'הערה')}" style="width:100%;margin-top:10px">${h.icon('mic')}להקליט הערה על האות</a>`;
   }
 
+  const setOf = () => st.area ? AREA_CMP[st.area].set.split('') : [st.ch];
   async function run(opt) {
     const h = LazyApp.helpers;
     st.busy = true; st.error = ''; h.render();
     await new Promise(res => setTimeout(res, 30));
-    try { st.result = await C.compare(st.file, st.ch, opt); }
-    catch (err) { st.error = err.message || 'ההשוואה נכשלה'; }
+    try {
+      if (opt && opt.point) {
+        // נגיעה: האות שמתחת לאצבע, מול כל האותיות האפשריות
+        let best = null;
+        for (const ch of setOf()) { try { const r = await C.compare(st.file, ch, opt); if (!best || r.match > best.match) best = r; } catch (e) { } }
+        if (!best) throw new Error('לא מצאתי אות במקום שנגעת בו');
+        st.result = best; st.results = null; st.tap = true;
+      } else {
+        const a = await C.autoCompare(st.file, setOf());
+        st.results = a.results; st.result = a.results[0]; st.tap = false;
+      }
+    } catch (err) { st.error = err.message || 'ההשוואה נכשלה'; st.result = null; }
     st.busy = false; h.render();
   }
 
@@ -334,8 +369,8 @@
     const inp = e.target.closest('[data-cmp-file]');
     if (!inp || !inp.files[0]) return;
     if (st.url) URL.revokeObjectURL(st.url);
-    st.file = inp.files[0]; st.url = URL.createObjectURL(st.file); st.result = null; st.error = '';
-    LazyApp.helpers.render();
+    st.file = inp.files[0]; st.url = URL.createObjectURL(st.file); st.result = null; st.results = null; st.error = '';
+    run();
   });
 
   document.addEventListener('click', async e => {
@@ -346,17 +381,21 @@
       run({ point: { x: (e.clientX - b.left) / b.width, y: (e.clientY - b.top) / b.height } });
       return;
     }
-    if (e.target.closest('[data-cmp-reset]')) { if (st.url) URL.revokeObjectURL(st.url); st = { ch: st.ch, file: null, url: '', busy: false, result: null, error: '' }; h.render(); return; }
+    const pick = e.target.closest('[data-cmp-pick]');
+    if (pick && st.results) { st.result = st.results[Number(pick.dataset.cmpPick)]; h.render(); window.scrollTo(0, 0); return; }
+    if (e.target.closest('[data-cmp-tapmode]')) { st.result = null; st.error = ''; h.render(); window.scrollTo(0, 0); return; }
+    if (e.target.closest('[data-cmp-reset]')) { if (st.url) URL.revokeObjectURL(st.url); st = fresh(st.ch, st.area); h.render(); return; }
     if (e.target.closest('[data-cmp-save]') && st.result) {
-      const r = st.result; const id = 'l-' + st.ch; const ign = ignored(h, id);
+      const r = st.result; const id = 'l-' + r.letter; const ign = ignored(h, id);
       const gaps = r.gaps.filter(g => !ign.has(g.label)).slice(0, 3);
       try {
         const F = r.features || {}; const sc = k => F[k] && F[k].ref ? Math.max(0, Math.round(100 - Math.abs(F[k].user - F[k].ref) / F[k].ref * 100)) : '';
-        await h.save('practices', { when: iso(), letter: id, focus: 'צורת אות', match: r.match, area: 'דהחתרזךןףץק'.includes(st.ch) ? 'a-legs' : 'a-shape',
+        await h.save('practices', { when: iso(), letter: id, focus: 'צורת אות', match: r.match, area: st.area || ('דהחתרזךןףץק'.includes(r.letter) ? 'a-legs' : 'a-shape'),
           s_roof: sc('roof'), s_base: sc('base'), s_gap: sc('gap'), s_width: sc('width'), s_stroke: sc('stroke'),
-          s_sharp: F.sharp ? Math.max(0, Math.round(100 - Math.max(0, F.sharp.user - F.sharp.ref - 0.1) / F.sharp.ref * 100)) : '', s_tagin: F.tagin ? (F.tagin.user ? Math.round(((sc('tagin') || 0) + (F.taghead ? sc('taghead') || 0 : sc('tagin') || 0)) / 2) : 0) : '', feel: r.match >= 80 ? 'הצליח' : r.match >= 60 ? 'בסדר' : 'קשה', photo: r.userImg, notes: gaps.length ? 'מה לתקן: ' + gaps.map((g, i) => `${i + 1}. ${g.text}`).join(' ') : 'בלי פערים משמעותיים מול הלוח.' });
+          s_sharp: F.sharp ? Math.max(0, Math.round(100 - Math.max(0, F.sharp.user - F.sharp.ref - 0.1) / F.sharp.ref * 100)) : '', s_tagin: F.tagin ? (F.tagin.user ? Math.round(((sc('tagin') || 0) + (F.taghead ? sc('taghead') || 0 : sc('tagin') || 0)) / 2) : 0) : '',
+          feel: r.match >= 80 ? 'הצליח' : r.match >= 60 ? 'בסדר' : 'קשה', photo: r.userImg, notes: gaps.length ? 'מה לתקן: ' + gaps.map((g, i) => `${i + 1}. ${g.text}`).join(' ') : 'בלי פערים משמעותיים מול הלוח.' });
         if (st.url) URL.revokeObjectURL(st.url);
-        st = { ch: st.ch, file: null, url: '', busy: false, result: null, error: '' };
+        st = fresh(st.ch, st.area);
         h.render(); h.toast('נשמר כתרגול');
       } catch (err) { h.toast(err.message || 'השמירה נכשלה'); }
     }
@@ -468,10 +507,15 @@
     const rules = (h.rows.rules || []);
     const rr = (A.rules || []).map(id => rules.find(x => x.id === id)).filter(Boolean);
     const measure = A.src === 'check' ? `<a class="btn" href="#/x/check" style="width:100%">${h.icon('camera')}מדידה חדשה: בדיקת מזוזה</a>`
-      : A.src === 'cmp' ? `<a class="btn" href="#/x/compare${A.letters ? '?letter=' + encodeURIComponent('l-' + A.letters[0]) : ''}" style="width:100%">${h.icon('camera')}מדידה חדשה: השוואת אות ללוח</a>${A.alsoCheck ? `<a class="btn btn--ghost" href="#/x/check" style="width:100%;margin-top:10px">${h.icon('camera')}מדידה חדשה: בדיקת מזוזה</a>` : ''}`
+      : A.src === 'cmp' ? `<a class="btn" href="#/x/compare?area=${encodeURIComponent(r.id)}" style="width:100%">${h.icon('camera')}צילום ובדיקה של ה${h.esc(r.name)}</a>${A.alsoCheck ? `<a class="btn btn--ghost" href="#/x/check" style="width:100%;margin-top:10px">${h.icon('camera')}מדידה חדשה: בדיקת מזוזה</a>` : ''}`
       : '';
     const selfBtn = `<a class="btn ${A.src === 'self' ? '' : 'btn--ghost'}" href="#/t/practices/new?area=${encodeURIComponent(r.id)}&when=${iso()}&focus=${encodeURIComponent(FOCUS[r.id] || 'צורת אות')}" style="width:100%;margin-top:10px">${h.icon('plus')}רישום תרגול וציון עצמי בתחום הזה</a>`;
     const self = A.src === 'self' || A.withSelf ? [] : selfScores(h, r.id);
+    const photos = (h.rows.practices || []).filter(p => p.area === r.id && p.photo).sort(byTime).reverse().slice(0, 12);
+    const gallery = `<section class="card set"><h3 style="margin-top:0">הצילומים שלך בתחום הזה</h3>
+        ${photos.length ? `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">${photos.map(p => `<figure style="margin:0"><img src="${h.esc(p.photo)}" data-zoom alt="צילום מ${h.esc(h.relDay(p.when))}" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;border:1px solid var(--line);cursor:zoom-in"><figcaption class="muted" style="font-size:13px;text-align:center">${h.esc(h.relDay(p.when))}</figcaption></figure>`).join('')}</div>`
+          : `<p class="muted" style="margin:0 0 10px">עוד אין צילומים. ${A.src === 'cmp' ? 'צלם ובדוק, ושמור כתרגול.' : 'רשום תרגול והוסף אליו צילום.'}</p>`}
+        <a class="btn btn--ghost btn--sm" href="#/t/practices/new?area=${encodeURIComponent(r.id)}&when=${iso()}&focus=${encodeURIComponent(FOCUS[r.id] || 'צורת אות')}" style="margin-top:10px">${h.icon('camera')}הוספת צילום של תרגול</a></section>`;
     return `<section class="card set">
         <h3 style="margin-top:0">המדידות שלך</h3>
         <p class="muted" style="margin:0 0 8px;font-size:14px">${SRC_LABEL[A.src]}${A.letters ? ` (האותיות ${A.letters.split('').join(' ')})` : ''}${A.alsoCheck ? ', וגם מבדיקת המזוזה' : ''}${A.withSelf ? ', וגם לפי הציון שאתה נותן לעצמך' : ''}.</p>
@@ -486,7 +530,69 @@
         ${measure}${selfBtn}
         ${self.length ? `<p style="margin:12px 0 0;font-size:15px"><b>הציונים שנתת לעצמך: </b>${self.map(s => s.v / 10).join(' ← ')}</p>` : ''}
       </section>
+      ${gallery}
       ${rr.length ? `<section class="section"><div class="section__head"><h2>הכללים מהחומרים, עם חוות הדעת שלי</h2></div>
         <div class="list">${rr.map(x => `<a class="item" href="#/t/rules/${h.esc(x.id)}"><span class="item__main"><b>${h.esc(x.title)}</b><small>${h.esc(x.text || '')}</small>${x.opinion ? `<small style="display:block;margin-top:6px;color:inherit"><b>חוות דעת: </b>${h.esc(x.opinion)}</small>` : ''}</span></a>`).join('')}</div></section>` : ''}`;
   });
+})();
+
+// הגדלת תמונה: לחיצה על תמונה של תוצאה או צילום פותחת אותה על כל המסך. מגדילים באצבעות, בגלגלת או בלחיצה כפולה,
+// בלי להגדיל את כל העמוד. אפשר גם לשמור את התמונה בטלפון.
+(function () {
+  let ov = null;
+  function open(src, alt) {
+    close();
+    ov = document.createElement('div');
+    ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'תמונה בגדול');
+    ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(10,20,20,.94);touch-action:none;overflow:hidden;direction:rtl';
+    ov.innerHTML = `<img alt="${(alt || '').replace(/"/g, '&quot;')}" style="position:absolute;left:50%;top:50%;max-width:100vw;max-height:100vh;transform-origin:0 0;user-select:none;-webkit-user-drag:none" draggable="false">
+      <div style="position:absolute;top:max(12px,env(safe-area-inset-top));inset-inline:12px;display:flex;gap:8px;justify-content:space-between">
+        <button data-z="close" aria-label="סגירה" style="${btn}">✕</button>
+        <span style="display:flex;gap:8px"><button data-z="in" aria-label="הגדלה" style="${btn}">+</button><button data-z="out" aria-label="הקטנה" style="${btn}">−</button>
+        <a data-z="save" download="תוצאה.jpg" href="#" style="${btn};width:auto;padding:0 14px;font-size:15px;text-decoration:none">שמירה</a></span></div>
+      <p style="position:absolute;bottom:max(14px,env(safe-area-inset-bottom));inset-inline:0;text-align:center;color:#cfe;font-size:14px;margin:0">שתי אצבעות מגדילות · אצבע אחת מזיזה · לחיצה כפולה מגדילה</p>`;
+    const img = ov.querySelector('img');
+    ov.querySelector('[data-z="save"]').href = src;
+    document.body.appendChild(ov);
+    let s = 1, tx = 0, ty = 0, base = { w: 0, h: 0 };
+    const apply = () => { img.style.transform = `translate(${tx}px,${ty}px) scale(${s})`; };
+    img.onload = () => {
+      const k = Math.min(innerWidth / img.naturalWidth, innerHeight * 0.86 / img.naturalHeight);
+      base = { w: img.naturalWidth * k, h: img.naturalHeight * k };
+      img.style.width = base.w + 'px'; img.style.height = base.h + 'px'; img.style.maxWidth = 'none'; img.style.maxHeight = 'none';
+      img.style.left = '0'; img.style.top = '0';
+      s = 1; tx = (innerWidth - base.w) / 2; ty = (innerHeight - base.h) / 2; apply();
+    };
+    img.src = src;
+    const zoomAt = (f, cx, cy) => { const ns = Math.min(8, Math.max(1, s * f)); tx = cx - (cx - tx) * ns / s; ty = cy - (cy - ty) * ns / s; s = ns; if (s === 1) { tx = (innerWidth - base.w) / 2; ty = (innerHeight - base.h) / 2; } apply(); };
+    const pts = new Map(); let last = null, lastTap = 0;
+    ov.addEventListener('pointerdown', e => { if (e.target.closest('[data-z]')) return; ov.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); last = null;
+      if (pts.size === 1) { const now = Date.now(); if (now - lastTap < 300) zoomAt(s > 1.5 ? 1 / s : 2.5, e.clientX, e.clientY); lastTap = now; } });
+    ov.addEventListener('pointermove', e => {
+      if (!pts.has(e.pointerId)) return; const prev = pts.get(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 2) {
+        const [a, b] = [...pts.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        if (last) { zoomAt(d / last.d, mx, my); tx += mx - last.mx; ty += my - last.my; apply(); }
+        last = { d, mx, my };
+      } else if (pts.size === 1 && s > 1) { tx += e.clientX - prev.x; ty += e.clientY - prev.y; apply(); }
+    });
+    const up = e => { pts.delete(e.pointerId); last = null; };
+    ov.addEventListener('pointerup', up); ov.addEventListener('pointercancel', up);
+    ov.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX, e.clientY); }, { passive: false });
+    ov.addEventListener('click', e => {
+      const z = e.target.closest('[data-z]'); if (!z) return;
+      if (z.dataset.z === 'close') close();
+      if (z.dataset.z === 'in') zoomAt(1.5, innerWidth / 2, innerHeight / 2);
+      if (z.dataset.z === 'out') zoomAt(1 / 1.5, innerWidth / 2, innerHeight / 2);
+    });
+  }
+  const btn = 'width:44px;height:44px;border-radius:999px;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:22px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;cursor:pointer';
+  function close() { if (ov) { ov.remove(); ov = null; } }
+  document.addEventListener('click', e => {
+    const img = e.target.closest('img[data-zoom], .fields dd img');
+    if (!img || ov) return;
+    e.preventDefault(); e.stopPropagation(); open(img.src, img.alt);
+  }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  window.addEventListener('hashchange', close);
 })();

@@ -33,8 +33,8 @@ window.StamCompare = (function () {
     return new Promise((res, rej) => { const u = URL.createObjectURL(file); const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('לא הצלחתי לפתוח את התמונה')); i.src = u; });
   }
 
-  // מוצאים את האות בצילום
-  function extract(img, opt) {
+  // מכינים את הצילום פעם אחת: גווני אפור, דיו, וכל הכתמים (אותיות) שבו
+  function prep(img) {
     const k = Math.min(1, 800 / Math.max(img.width, img.height));
     const W = Math.round(img.width * k), H = Math.round(img.height * k);
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
@@ -74,6 +74,12 @@ window.StamCompare = (function () {
       comps.push({ id, n, x0, y0, x1, y1, cx: sx / n, cy: sy / n });
     }
     const big = comps.filter(c => c.n > W * H * 0.001 && !((c.x1 - c.x0) > W * 0.9 || (c.y1 - c.y0) > H * 0.95));
+    return { cv, W, H, g, m, lab, comps, big, thr };
+  }
+
+  // מוצאים את האות בצילום: לפי נגיעה, או האות הגדולה שבמרכז
+  function extract(img, opt) {
+    const P = prep(img); const { W, H, lab, big } = P;
     if (!big.length) throw new Error('לא מצאתי אות בתמונה. צלם אות אחת מקרוב, על רקע בהיר.');
     let main;
     if (opt && opt.point) {
@@ -85,8 +91,14 @@ window.StamCompare = (function () {
     } else {
       const md = Math.hypot(W / 2, H / 2);
       big.forEach(c => { c.score = c.n * Math.pow(1 - Math.hypot(c.cx - W / 2, c.cy - H / 2) / md, 2); });
-      main = big.sort((a, b) => b.score - a.score)[0];
+      main = big.slice().sort((a, b) => b.score - a.score)[0];
     }
+    return maskFor(P, main);
+  }
+
+  // המסכה של אות אחת: הכתם שלה, יחד עם הרגל והתגין שלה
+  function maskFor(P, main) {
+    const { cv, W, H, g, m, lab, comps } = P;
     const mh = main.y1 - main.y0 + 1, mw = main.x1 - main.x0 + 1;
     const keep = new Set([main.id]);
     // חלקים של אותה אות (רגל של ה׳ או ק׳, תגין): רק מה שיושב בתוך רוחב האות, לא חתיכות של שכנות
@@ -120,7 +132,7 @@ window.StamCompare = (function () {
         const q = qy * W + qx; if (!um[q] && g[q] < T2 && !(lab[q] && !keep.has(lab[q]))) { um[q] = 1; st2.push(q); }
       }
     }
-    return { canvas: cv, W, H, m: um };
+    return { canvas: cv, W, H, m: um, box: { x0: kx0, y0: ky0, x1: kx1, y1: ky1 } };
   }
 
   // מדידות על מסכה במסגרת של הלוח
@@ -231,12 +243,10 @@ window.StamCompare = (function () {
     return g.sort((a, b) => b.sev - a.sev);
   }
 
-  async function compare(file, ch, opt) {
-    const R = ref(ch); if (!R) throw new Error('אין לי את האות הזו בלוח');
-    const img = await loadImage(file);
-    const U2 = extract(img, opt);
+  // מניחים את האות מהצילום על האות מהלוח, ומחפשים את המיקום והגודל שבהם הן הכי חופפות
+  function align(R, U2, ch, coarse) {
     const fr = frame(R.m, R.w, R.h), fu = frame(U2.m, U2.W, U2.H);
-    if (!fr || !fu) throw new Error('לא מצאתי אות בתמונה');
+    if (!fr || !fu) return null;
     const s0 = DESC.includes(ch) ? fr.W / fu.W : fr.H / fu.H;
     const mapped = (s, dx, dy) => {
       const out = new Uint8Array(R.w * R.h);
@@ -245,8 +255,51 @@ window.StamCompare = (function () {
     };
     const iou = um => { let a = 0, o = 0; for (let i = 0; i < um.length; i++) { const p = R.m[i], q = um[i]; if (p && q) a++; if (p || q) o++; } return o ? a / o : 0; };
     let best = { v: -1 };
+    if (coarse) { for (let dx = -4; dx <= 4; dx += 4) for (let dy = -4; dy <= 4; dy += 4) { const um = mapped(s0, dx, dy); const v = iou(um); if (v > best.v) best = { v, s: s0, dx, dy, um }; } return { best, fr, fu }; }
     for (const sf of [0.96, 1, 1.04]) for (let dx = -4; dx <= 4; dx += 2) for (let dy = -4; dy <= 4; dy += 2) { const um = mapped(s0 * sf, dx, dy); const v = iou(um); if (v > best.v) best = { v, s: s0 * sf, dx, dy, um }; }
     for (let dx = best.dx - 1; dx <= best.dx + 1; dx++) for (let dy = best.dy - 1; dy <= best.dy + 1; dy++) { const um = mapped(best.s, dx, dy); const v = iou(um); if (v > best.v) best = { v, s: best.s, dx, dy, um }; }
+    return { best, fr, fu };
+  }
+
+  async function compare(file, ch, opt) {
+    const R = ref(ch); if (!R) throw new Error('אין לי את האות הזו בלוח');
+    const img = await loadImage(file);
+    const U2 = extract(img, opt);
+    const al = align(R, U2, ch);
+    if (!al) throw new Error('לא מצאתי אות בתמונה');
+    return finish(R, U2, ch, al, img);
+  }
+
+  // מוצאים לבד את האות הכי מתאימה בצילום: כל כתם בגודל של אות נבדק מול כל אחת מהאותיות האפשריות
+  async function autoCompare(file, letters) {
+    const img = await loadImage(file);
+    const P = prep(img);
+    if (!P.big.length) throw new Error('לא מצאתי אותיות בתמונה. צלם מקרוב, באור טוב.');
+    const hs = P.big.map(c => c.y1 - c.y0 + 1).sort((a, b) => a - b), ns = P.big.map(c => c.n).sort((a, b) => a - b);
+    const hMed = hs[Math.floor(hs.length * 0.6)], nMed = ns[Math.floor(ns.length * 0.5)];
+    const cands = P.big.filter(c => { const h = c.y1 - c.y0 + 1; return h > hMed * 0.45 && h < hMed * 3 && c.n > nMed * 0.2; })
+      .sort((a, b) => b.n - a.n).slice(0, 40);
+    const set = [...new Set(letters)].filter(ch => ref(ch));
+    const tries = [];
+    for (const c of cands) {
+      const U2 = maskFor(P, c); const fu = frame(U2.m, U2.W, U2.H); if (!fu || fu.W < 6 || fu.H < 6) continue;
+      for (const ch of set) {
+        const R = ref(ch); const fr = frame(R.m, R.w, R.h);
+        const asp = (fu.W / fu.H) / (fr.W / fr.H); if (asp < 0.6 || asp > 1.65) continue;
+        const al = align(R, U2, ch, true); if (al) tries.push({ c, ch, v: al.best.v, U2 });
+      }
+    }
+    if (!tries.length) throw new Error(set.length === 1 ? `לא מצאתי ${set[0]} בתמונה. צלם אותה מקרוב, או גע בה בעצמך.` : 'לא מצאתי בתמונה אף אחת מהאותיות של התחום הזה. צלם מקרוב יותר.');
+    tries.sort((a, b) => b.v - a.v);
+    // ארבעת הכתמים השונים הכי טובים, כל אחד עם האות שהכי מתאימה לו
+    const top = [], used = new Set();
+    for (const t of tries) { if (used.has(t.c.id)) continue; used.add(t.c.id); top.push(t); if (top.length >= 4) break; }
+    const results = top.map(t => { const R = ref(t.ch); const al = align(R, t.U2, t.ch); return finish(R, t.U2, t.ch, al, img); }).sort((a, b) => b.match - a.match);
+    return { results, found: tries.length };
+  }
+
+  function finish(R, U2, ch, al, img) {
+    const { best, fr, fu } = al;
     const F = features(R.m, best.um, R, ch);
     const Z = zones(R.m, best.um, R);
     const gaps = gapsFrom(F, Z);
@@ -266,11 +319,37 @@ window.StamCompare = (function () {
     const [c3, x3] = mk();
     for (let y = 0; y < R.h; y++) for (let x = 0; x < R.w; x++) { const a = R.m[y * R.w + x], b = best.um[y * R.w + x]; if (!a && !b) continue; x3.fillStyle = a && b ? '#222' : a ? '#E5484D' : '#F0A020'; x3.fillRect(x * z, y * z, z, z); }
     grid(x3);
+    // איפה האות בצילום המקורי: חיתוך סביבה, עם מסגרת
+    let whereImg = '';
+    if (U2.box) {
+      const b = U2.box, bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1, padX = bw * 1.6, padY = bh * 1.1;
+      const sx = Math.max(0, b.x0 - padX), sy = Math.max(0, b.y0 - padY), sw = Math.min(U2.W, b.x1 + padX) - sx, sh = Math.min(U2.H, b.y1 + padY) - sy;
+      const k = (R.h * z) / sh; const c4 = document.createElement('canvas'); c4.width = Math.round(sw * k); c4.height = R.h * z;
+      const x4 = c4.getContext('2d'); x4.drawImage(U2.canvas, sx, sy, sw, sh, 0, 0, c4.width, c4.height);
+      x4.strokeStyle = '#21ADAD'; x4.lineWidth = 6; x4.strokeRect((b.x0 - sx) * k - 6, (b.y0 - sy) * k - 6, bw * k + 12, bh * k + 12);
+      whereImg = c4;
+    }
+    // תמונה אחת מסכמת: איפה בצילום · בלוח · שלך · ההבדל, עם כותרות ומקרא
+    const panels = [[whereImg, 'בצילום שלך'], [c1, 'בלוח'], [c2, 'שלך על המשבצות'], [c3, 'ההבדל']].filter(p => p[0]);
+    const gap = 24, head = 90, foot = 70, ph = R.h * z;
+    const cw = panels.reduce((a, p) => a + p[0].width, 0) + gap * (panels.length + 1);
+    const sum = document.createElement('canvas'); sum.width = cw; sum.height = head + ph + 50 + foot;
+    const sx2 = sum.getContext('2d'); sx2.fillStyle = '#ffffff'; sx2.fillRect(0, 0, cw, sum.height);
+    sx2.direction = 'rtl'; sx2.textAlign = 'right'; sx2.fillStyle = '#16302f'; sx2.font = 'bold 44px Assistant, Arial, sans-serif';
+    sx2.fillText(`${ch}׳ · התאמה ${Math.round(best.v * 100)}% לאות שבלוח`, cw - gap, 60);
+    let px = cw - gap;
+    for (const [cnv, cap] of panels) {
+      px -= cnv.width; sx2.drawImage(cnv, px, head); sx2.strokeStyle = '#d9e2e2'; sx2.lineWidth = 2; sx2.strokeRect(px, head, cnv.width, ph);
+      sx2.textAlign = 'center'; sx2.font = 'bold 30px Assistant, Arial, sans-serif'; sx2.fillStyle = '#16302f'; sx2.fillText(cap, px + cnv.width / 2, head + ph + 38); px -= gap;
+    }
+    sx2.textAlign = 'right'; sx2.font = '26px Assistant, Arial, sans-serif'; sx2.fillStyle = '#4a5c5c';
+    sx2.fillText('קווים אדומים: 9 המשבצות של הלוח · בתמונת ההבדל: שחור = כמו בלוח, אדום = חסר אצלך, כתום = מיותר אצלך', cw - gap, head + ph + 50 + 44);
     return {
+      summaryImg: sum.toDataURL('image/jpeg', 0.88),
       letter: ch, match: Math.round(best.v * 100), features: F, zones: Z, gaps,
       refImg: c1.toDataURL('image/png'), userImg: c2.toDataURL('image/jpeg', 0.8), overlayImg: c3.toDataURL('image/png')
     };
   }
 
-  return { compare, LABELS, ZONE_LABELS: [].concat(...ZR.map(r => ZC.map(c => r.slice(1) + ', ' + c.slice(1)))).concat(['מתחת לשורה']) };
+  return { compare, autoCompare, LABELS, ZONE_LABELS: [].concat(...ZR.map(r => ZC.map(c => r.slice(1) + ', ' + c.slice(1)))).concat(['מתחת לשורה']) };
 })();
