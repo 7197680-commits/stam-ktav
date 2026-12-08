@@ -271,7 +271,7 @@
     const parts = path.split('/').filter(Boolean).map(dec);
     return { parts, params: new URLSearchParams(query || '') };
   }
-  const extraNav = () => (BP.extraNav || []).slice(0, 2);
+  const extraNav = () => (BP.extraNav || []).slice(0, 3);
   const navTables = () => BP.tables.slice(0, 3 - extraNav().length);
   function navHtml(active) {
     const items = [{ href: '#/', icon: 'home', label: 'בית', key: 'home' }]
@@ -402,8 +402,8 @@
         ${sf ? `<div class="statuses">${optList(sf).map(o => `<button style="--c:var(--c-${o.color || 'gray'})" class="${r[sf.id] === o.v ? 'on' : ''}" data-set-status="${esc(o.v)}" data-t="${t.id}" data-id="${esc(r.id)}">${esc(o.v)}</button>`).join('')}</div>` : ''}
       </section>
       <div class="actions">${actions.join('')}</div>
-      ${shown.length ? `<dl class="card fields">${shown.map(f => `<div><dt>${esc(f.label)}</dt><dd class="${f.type === 'longtext' ? 'long' : ''}">${f.type === 'photo' ? `<img src="${esc(r[f.id])}" alt="">` : f.type === 'audio' ? `<audio controls preload="none" src="${esc(r[f.id])}" style="width:100%"></audio>` : f.type === 'phone' || f.type === 'email' || f.type === 'money' ? `<span class="ltr">${esc(display(t, f, r[f.id]))}</span>` : esc(display(t, f, r[f.id]))}</dd></div>`).join('')}</dl>` : ''}
       ${customDetail.map(fn => fn(t, r, helpers) || '').join('')}
+      ${shown.length ? `<dl class="card fields">${shown.map(f => `<div><dt>${esc(f.label)}</dt><dd class="${f.type === 'longtext' ? 'long' : ''}">${f.type === 'photo' ? `<img src="${esc(r[f.id])}" alt="">` : f.type === 'audio' ? `<audio controls preload="none" src="${esc(r[f.id])}" style="width:100%"></audio>` : f.type === 'phone' || f.type === 'email' || f.type === 'money' ? `<span class="ltr">${esc(display(t, f, r[f.id]))}</span>` : esc(display(t, f, r[f.id]))}</dd></div>`).join('')}</dl>` : ''}
       ${related.map(({ ot, f }) => { const rows = sortRows(ot, (DB.rows[ot.id] || []).filter(x => x[f.id] === r.id)); return `<section class="section"><div class="section__head"><h2>${esc(ot.label)} (${rows.length})</h2><a href="#/t/${ot.id}/new?${f.id}=${encodeURIComponent(r.id)}">+ ${esc(ot.item)}</a></div><div class="list">${rows.length ? rows.map(x => itemHtml(ot, x)).join('') : `<div class="empty">עוד אין ${esc(ot.label)} ל${esc(t.item)} ${g(t, 'הזה', 'הזאת')}</div>`}</div></section>`; }).join('')}
       <div class="btn-row"><button class="btn btn--danger" data-delete="${t.id}" data-id="${esc(r.id)}">${icon('trash')}מחיקה</button></div>`;
   };
@@ -496,7 +496,7 @@
     render: () => render()
   };
   window.LazyApp = {
-    detail(fn) { customDetail.push(fn); },
+    detail(fn) { customDetail.push(fn); if (location.hash.startsWith('#/t/') && DB.rows && Object.keys(DB.rows).length) render(); },
     view(name, fn) { customViews[name] = fn; if (location.hash.startsWith('#/x/' + name) && DB.rows && Object.keys(DB.rows).length) render(); },
     helpers
   };

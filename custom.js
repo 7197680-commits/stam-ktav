@@ -156,6 +156,7 @@
         <section class="section"><div class="section__head"><h2>הכי חשוב לשפר</h2></div>
           ${imp.length ? imp.map((x, i) => `<div class="card set">
             <b style="font-size:18px">${i + 1}. ${x.label} <span style="color:${color(x.s)}">(${x.s})</span></b>
+            <a href="#/t/areas/a-${({ s_spacing: 'spacing', s_height: 'height', s_lines: 'lines', s_linegap: 'linegap', s_weight: 'weight' })[x.k]}" style="font-size:15px;display:inline-block;margin-top:4px">ההתקדמות שלך בתחום הזה</a>
             <p style="margin:6px 0 10px">${h.esc(x.tip)}</p>
             <div class="list">${x.rules.map(rr => `<a class="item" href="#/t/rules/${h.esc(rr.id)}"><span class="item__main"><b>${h.esc(rr.title)}</b><small>${h.esc(rr.text || '')}</small></span></a>`).join('')}</div>
           </div>`).join('') : `<div class="empty"><b>הכל נראה אחיד</b>בכל המדדים יצא ציון 90 ומעלה.</div>`}
@@ -219,6 +220,7 @@
 (function () {
   const C = window.StamCompare;
   const ORDER = 'אבגדהוזחטיכךלמםנןסעפףצץקרשת'.split('');
+  const GAP_AREA = { roof: 'a-roofs', base: 'a-roofs', gap: 'a-width', width: 'a-width', stroke: 'a-strokes', desc: 'a-legs' };
   const GAP_RULES = { roof: ['r67', 'r73'], base: ['r67', 'r73'], gap: ['r67'], width: ['r66'], stroke: ['r73'], desc: ['r70'] };
   let st = { ch: 'ב', file: null, url: '', busy: false, result: null, error: '' };
   const iso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -304,6 +306,7 @@
           <p style="margin:6px 0 4px">${h.esc(g.text)}</p>
           ${g.tip ? `<p class="muted" style="margin:0 0 8px">${h.esc(g.tip)}</p>` : ''}
           <div class="list">${rulesFor(g).map(ruleLink).join('')}</div>
+          ${GAP_AREA[g.key] ? `<a href="#/t/areas/${GAP_AREA[g.key]}" style="display:inline-block;margin-top:8px;font-size:15px">ההתקדמות שלך בתחום הזה</a><br>` : ''}
           <a class="btn btn--ghost btn--sm" href="${newFix(id, g.label, 'לא לסמן יותר')}" style="margin-top:10px">${h.icon('mic')}המערכת טועה כאן? תסביר לי</a>
         </div>`).join('') : `<div class="empty"><b>לא מצאתי פערים משמעותיים</b>האות שלך יושבת על המשבצות כמו בלוח.</div>`}
         ${rest.length ? `<details class="card set"><summary><b>עוד ${rest.length} הבדלים קטנים</b></summary><div class="list" style="margin-top:8px">${rest.map(g => `<div class="item"><span class="item__main"><b>${h.esc(g.label)}</b><small>${h.esc(g.text)}</small></span><a href="${newFix(id, g.label, 'לא לסמן יותר')}" style="font-size:14px;flex:none">טעות?</a></div>`).join('')}</div></details>` : ''}
@@ -347,7 +350,9 @@
       const r = st.result; const id = 'l-' + st.ch; const ign = ignored(h, id);
       const gaps = r.gaps.filter(g => !ign.has(g.label)).slice(0, 3);
       try {
-        await h.save('practices', { when: iso(), letter: id, focus: 'צורת אות', match: r.match, feel: r.match >= 80 ? 'הצליח' : r.match >= 60 ? 'בסדר' : 'קשה', photo: r.userImg, notes: gaps.length ? 'מה לתקן: ' + gaps.map((g, i) => `${i + 1}. ${g.text}`).join(' ') : 'בלי פערים משמעותיים מול הלוח.' });
+        const F = r.features || {}; const sc = k => F[k] && F[k].ref ? Math.max(0, Math.round(100 - Math.abs(F[k].user - F[k].ref) / F[k].ref * 100)) : '';
+        await h.save('practices', { when: iso(), letter: id, focus: 'צורת אות', match: r.match, area: 'דהחתרזךןףץק'.includes(st.ch) ? 'a-legs' : 'a-shape',
+          s_roof: sc('roof'), s_base: sc('base'), s_gap: sc('gap'), s_width: sc('width'), s_stroke: sc('stroke'), feel: r.match >= 80 ? 'הצליח' : r.match >= 60 ? 'בסדר' : 'קשה', photo: r.userImg, notes: gaps.length ? 'מה לתקן: ' + gaps.map((g, i) => `${i + 1}. ${g.text}`).join(' ') : 'בלי פערים משמעותיים מול הלוח.' });
         if (st.url) URL.revokeObjectURL(st.url);
         st = { ch: st.ch, file: null, url: '', busy: false, result: null, error: '' };
         h.render(); h.toast('נשמר כתרגול');
@@ -359,4 +364,124 @@
   LazyApp.detail((t, r, h) => t.id !== 'letters' ? '' : `<section class="card set">
       <a class="btn" href="#/x/compare?letter=${encodeURIComponent(r.id)}" style="width:100%">${h.icon('camera')}השוואת ה${h.esc(r.letter)} שלי ללוח</a>
       ${window.StamFixNotes(h, r.id)}</section>`);
+})();
+
+// מסך "מעקב": כל חלק בכתיבה (ירכות, מרווחים, גגות ועוד) עם ציון, התקדמות לאורך זמן, והשוואה להתחלה וליעד.
+// חלק מהתחומים נמדדים מבדיקת המזוזה, חלק מההשוואות ללוח, וחלק לפי הציון שאתה נותן לעצמך בתרגול.
+(function () {
+  const LEGS = 'דהחתרזךןףץק';
+  const AREAS = {
+    'a-spacing': { src: 'check', keys: ['s_spacing'], rules: ['r4', 'r3', 'r2'] },
+    'a-linegap': { src: 'check', keys: ['s_linegap'], rules: ['r1', 'r2', 'r67'] },
+    'a-height': { src: 'check', keys: ['s_height'], rules: ['r60', 'r6', 'r9'] },
+    'a-lines': { src: 'check', keys: ['s_lines'], rules: ['r28', 'r9'] },
+    'a-weight': { src: 'check', keys: ['s_weight'], rules: ['r7', 'r8', 'r22', 'r16'] },
+    'a-legs': { src: 'cmp', keys: ['match'], letters: LEGS, rules: ['r68', 'r47', 'r74', 'r33', 'r34', 'r48', 'r12'] },
+    'a-roofs': { src: 'cmp', keys: ['s_roof', 's_base'], rules: ['r67', 'r73', 'r30', 'r31'] },
+    'a-width': { src: 'cmp', keys: ['s_width', 's_gap'], rules: ['r2', 'r3', 'r67', 'r44'] },
+    'a-strokes': { src: 'cmp', keys: ['s_stroke'], rules: ['r73', 'r8', 'r63', 'r65'] },
+    'a-shape': { src: 'cmp', keys: ['match'], rules: ['r66', 'r67', 'r77'] },
+    'a-sharp': { src: 'self', rules: ['r13', 'r14', 'r5', 'r27'] },
+    'a-tagin': { src: 'self', rules: ['r6', 'r15'] },
+    'a-slant': { src: 'self', rules: ['r11', 'r10', 'r16', 'r8'] },
+    'a-tech': { src: 'self', rules: ['r18', 'r17', 'r19', 'r20', 'r22', 'r23', 'r24'] },
+    'a-roll': { src: 'self', rules: ['r25', 'r26', 'r27', 'r29'] }
+  };
+  window.STAM_AREAS = AREAS;
+  const FOCUS = { 'a-spacing': 'מרווחים ואיזון לובן', 'a-linegap': 'מרווחים ואיזון לובן', 'a-height': 'משיכת קווים', 'a-lines': 'משיכת קווים', 'a-weight': 'משקלים ונטיות',
+    'a-legs': 'ירכות', 'a-roofs': 'מבנה 9 המשבצות', 'a-width': 'מבנה 9 המשבצות', 'a-strokes': 'משקלים ונטיות', 'a-shape': 'מבנה 9 המשבצות',
+    'a-sharp': 'חדות וקוצים', 'a-tagin': 'חדות וקוצים', 'a-slant': 'משקלים ונטיות', 'a-tech': 'משיכת קווים', 'a-roll': 'גלגול הקולמוס' };
+  const SRC_LABEL = { check: 'נמדד מבדיקת מזוזה', cmp: 'נמדד מההשוואות ללוח', self: 'לפי הציון שאתה נותן לעצמך' };
+  const color = s => s >= 80 ? 'var(--c-green)' : s >= 60 ? 'var(--c-yellow)' : 'var(--c-red)';
+  const iso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const byTime = (a, b) => String(a.when).localeCompare(String(b.when)) || String(a.created_at || '').localeCompare(String(b.created_at || ''));
+  const num = v => v !== '' && v != null && !isNaN(Number(v));
+  const avg = a => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null;
+
+  // רשימת המדידות של תחום לאורך זמן
+  function series(h, id) {
+    const A = AREAS[id]; if (!A) return [];
+    if (A.src === 'check') return [...(h.rows.checks || [])].filter(c => A.keys.every(k => num(c[k]))).sort(byTime).map(c => ({ when: c.when, v: avg(A.keys.map(k => Number(c[k]))), label: c.title || 'בדיקה' }));
+    if (A.src === 'cmp') {
+      const letter = id => String(id || '').replace(/^l-/, '');
+      return [...(h.rows.practices || [])].filter(p => num(p.match) && (!A.letters || A.letters.includes(letter(p.letter)))).sort(byTime)
+        .map(p => ({ when: p.when, v: avg(A.keys.filter(k => num(p[k])).map(k => Number(p[k]))), label: 'השוואה של ' + letter(p.letter) })).filter(x => x.v != null);
+    }
+    return selfScores(h, id);
+  }
+  const selfScores = (h, id) => [...(h.rows.practices || [])].filter(p => p.area === id && num(p.score)).sort(byTime).map(p => ({ when: p.when, v: Math.round(Number(p.score) * 10), label: 'ציון עצמי' }));
+
+  function spark(pts, w = 96, hgt = 30) {
+    if (pts.length < 2) return '';
+    const P = 3, xs = i => P + i * (w - 2 * P) / (pts.length - 1), ys = v => hgt - P - (v / 100) * (hgt - 2 * P);
+    return `<svg viewBox="0 0 ${w} ${hgt}" width="${w}" height="${hgt}" style="direction:ltr;flex:none" aria-hidden="true"><polyline points="${pts.map((p, i) => xs(i) + ',' + ys(p.v)).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+  }
+  function chart(h, pts) {
+    const W = 320, H = 120, P = 16;
+    const xs = i => P + (pts.length === 1 ? (W - 2 * P) / 2 : i * (W - 2 * P) / (pts.length - 1)), ys = v => H - P - (v / 100) * (H - 2 * P);
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;direction:ltr" aria-label="הציון לאורך זמן">
+      <line x1="${P}" x2="${W - P}" y1="${ys(80)}" y2="${ys(80)}" stroke="var(--line)" stroke-dasharray="4 4"/>
+      <polyline points="${pts.map((p, i) => xs(i) + ',' + ys(p.v)).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+      ${pts.map((p, i) => `<circle cx="${xs(i)}" cy="${ys(p.v)}" r="4.5" fill="var(--accent)"/>${pts.length <= 12 ? `<text x="${xs(i)}" y="${ys(p.v) - 9}" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor">${p.v}</text>` : ''}`).join('')}
+    </svg>`;
+  }
+  const delta = d => d > 0 ? `<b style="color:var(--c-green)">+${d}</b>` : d < 0 ? `<b style="color:var(--c-red)">${d}</b>` : '<span class="muted">0</span>';
+
+  LazyApp.view('areas', (params, h) => {
+    const areas = h.rows.areas || [];
+    const data = areas.map(a => ({ a, pts: series(h, a.id), cfg: AREAS[a.id] || { src: 'self' } }));
+    const measured = data.filter(x => x.pts.length);
+    const weakest = [...measured].sort((x, y) => x.pts[x.pts.length - 1].v - y.pts[y.pts.length - 1].v).slice(0, 3);
+    const card = ({ a, pts }) => {
+      const last = pts[pts.length - 1], first = pts[0];
+      return `<a class="card set" href="#/t/areas/${h.esc(a.id)}" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit;margin-bottom:10px">
+        <span style="flex:1;min-width:0"><b style="font-size:17px">${h.esc(a.name)}</b><br>
+          <span class="muted" style="font-size:14px">${pts.length ? `${pts.length} מדידות${pts.length > 1 ? ' · מההתחלה ' : ''}` : 'עוד לא נמדד'}</span>${pts.length > 1 ? delta(last.v - first.v) : ''}</span>
+        ${spark(pts)}
+        <b style="font-size:26px;min-width:44px;text-align:center;color:${last ? color(last.v) : 'var(--muted)'}">${last ? last.v : '–'}</b>
+      </a>`;
+    };
+    const group = src => { const g = data.filter(x => x.cfg.src === src); return g.length ? `<h2 style="margin:18px 0 10px">${SRC_LABEL[src]}</h2>${g.map(card).join('')}` : ''; };
+    return `${h.top('מעקב לפי תחומים', 'כל חלק בכתיבה: הציון, ההתקדמות וההשוואה ליעד')}
+      ${weakest.length ? `<section class="card set"><h3 style="margin-top:0">הכי חשוב לעבוד עליו עכשיו</h3>
+        ${weakest.map(({ a, pts }, i) => `<a class="item" href="#/t/areas/${h.esc(a.id)}"><span class="item__main"><b>${i + 1}. ${h.esc(a.name)} <span style="color:${color(pts[pts.length - 1].v)}">(${pts[pts.length - 1].v})</span></b><small>${h.esc(a.how || '')}</small></span></a>`).join('')}</section>`
+        : `<div class="empty"><b>עוד אין מדידות</b>עשה בדיקת מזוזה או השוואה של אות ללוח, והתחומים יתמלאו לבד.</div>`}
+      <p class="muted" style="font-size:14px;margin:4px 0 0">הציון הוא מ־0 עד 100. 100 פירושו בדיוק כמו בלוח, או בדיוק לפי הכלל שבחומרים. הקו המקווקו בגרפים הוא 80.</p>
+      ${group('check')}${group('cmp')}${group('self')}
+      <h2 style="margin:18px 0 10px">האותיות</h2>
+      <a class="card set" href="#/x/shapes" style="display:block;text-decoration:none;color:inherit;margin-bottom:10px"><b>צורת האותיות</b><br><span class="muted">כל 27 האותיות על 9 המשבצות</span></a>
+      <a class="card set" href="#/t/letters" style="display:block;text-decoration:none;color:inherit"><b>הציון שלי לכל אות</b><br><span class="muted">רשימת האותיות, הכללים והתרגולים של כל אחת</span></a>
+      <div style="height:90px"></div>`;
+  });
+
+  // בכרטיס של תחום: הגרף, ההשוואה להתחלה ולפעם הקודמת, איך מודדים, והכללים עם חוות הדעת
+  LazyApp.detail((t, r, h) => {
+    if (t.id !== 'areas') return '';
+    const A = AREAS[r.id] || { src: 'self', rules: [] };
+    const pts = series(h, r.id);
+    const last = pts[pts.length - 1], prev = pts[pts.length - 2], first = pts[0];
+    const rules = (h.rows.rules || []);
+    const rr = (A.rules || []).map(id => rules.find(x => x.id === id)).filter(Boolean);
+    const measure = A.src === 'check' ? `<a class="btn" href="#/x/check" style="width:100%">${h.icon('camera')}מדידה חדשה: בדיקת מזוזה</a>`
+      : A.src === 'cmp' ? `<a class="btn" href="#/x/compare${A.letters ? '?letter=' + encodeURIComponent('l-ד') : ''}" style="width:100%">${h.icon('camera')}מדידה חדשה: השוואת אות ללוח</a>`
+      : '';
+    const selfBtn = `<a class="btn ${A.src === 'self' ? '' : 'btn--ghost'}" href="#/t/practices/new?area=${encodeURIComponent(r.id)}&when=${iso()}&focus=${encodeURIComponent(FOCUS[r.id] || 'צורת אות')}" style="width:100%;margin-top:10px">${h.icon('plus')}רישום תרגול וציון עצמי בתחום הזה</a>`;
+    const self = A.src === 'self' ? [] : selfScores(h, r.id);
+    return `<section class="card set">
+        <h3 style="margin-top:0">המדידות שלך</h3>
+        <p class="muted" style="margin:0 0 8px;font-size:14px">${SRC_LABEL[A.src]}${A.letters ? ` (האותיות ${A.letters.split('').join(' ')})` : ''}.</p>
+        ${pts.length ? `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:center;margin-bottom:10px">
+            <div><small class="muted">עכשיו</small><br><b style="font-size:28px;color:${color(last.v)}">${last.v}</b></div>
+            <div><small class="muted">בפעם הקודמת</small><br><b style="font-size:20px">${prev ? prev.v : '–'}</b>${prev ? '<br>' + delta(last.v - prev.v) : ''}</div>
+            <div><small class="muted">בהתחלה</small><br><b style="font-size:20px">${first.v}</b>${pts.length > 1 ? '<br>' + delta(last.v - first.v) : ''}</div>
+          </div>
+          ${chart(h, pts)}
+          <p class="muted" style="margin:6px 0 0;font-size:14px">${last.v >= 80 ? 'אתה קרוב ליעד. כדאי לשמור על זה בתרגול קבוע.' : last.v >= 60 ? 'יש התקדמות, אבל עוד לא ביעד (80 ומעלה).' : 'רחוק מהיעד. כדאי לשים את התחום הזה בראש סדר העדיפויות.'} אחרונה: ${h.esc(last.label)}, ${h.esc(h.relDay(last.when))}.</p>`
+        : `<div class="empty" style="margin:0 0 10px"><b>עוד אין מדידות בתחום הזה</b>${A.src === 'self' ? 'רשום תרגול ותן לעצמך ציון מ־1 עד 10.' : 'הן יתמלאו לבד אחרי המדידה הבאה.'}</div>`}
+        ${measure}${selfBtn}
+        ${self.length ? `<p style="margin:12px 0 0;font-size:15px"><b>הציונים שנתת לעצמך: </b>${self.map(s => s.v / 10).join(' ← ')}</p>` : ''}
+      </section>
+      ${rr.length ? `<section class="section"><div class="section__head"><h2>הכללים מהחומרים, עם חוות הדעת שלי</h2></div>
+        <div class="list">${rr.map(x => `<a class="item" href="#/t/rules/${h.esc(x.id)}"><span class="item__main"><b>${h.esc(x.title)}</b><small>${h.esc(x.text || '')}</small>${x.opinion ? `<small style="display:block;margin-top:6px;color:inherit"><b>חוות דעת: </b>${h.esc(x.opinion)}</small>` : ''}</span></a>`).join('')}</div></section>` : ''}`;
+  });
 })();
