@@ -210,7 +210,7 @@ window.StamAnalyze = (function () {
     if (good.length < minL) throw new Error(minL === 1 ? 'לא מצאתי שורה של כתב. צלם מקרוב, באור טוב, ושהשורה תהיה ישרה בתמונה.' : 'לא הצלחתי לזהות שורות. ודא שהתמונה ישרה ושכל המזוזה בתוכה.');
 
     const marks = []; // סימונים לציור
-    const allGapsN = [], lowFlags = [], roofRes = [], seatRes = [], thick = [], grids = [];
+    const allGapsN = [], lowFlags = [], roofRes = [], seatRes = [], thick = [], grids = [], penAll = [];
     let letterCount = 0, touching = 0;
     // רצועת השורה: לפי אותיות בגובה רגיל בלבד (בלי ל׳, בלי אותיות יורדות, בלי יו״ד)
     const bandOf = items => {
@@ -296,7 +296,8 @@ window.StamAnalyze = (function () {
         const g = gridOf(c, lab, W, bodyH); g.c = c; grids.push(g);
       }
       // עובי גגות
-      for (const c of bodies) { if (c.w < bodyH * 0.6) continue; const t = roofThickness(c, lab, W); if (t) thick.push(t / bodyH); } // רק אותיות עם גג רחב
+      L.penPx = [];
+      for (const c of bodies) { if (c.w < bodyH * 0.6) continue; const t = roofThickness(c, lab, W); if (t) { thick.push(t / bodyH); if (c.w >= bodyH * 0.75) { L.penPx.push(t); penAll.push(t); } } } // רק אותיות עם גג רחב
     }
 
     // בין שיטה לשיטה: הרווח בין סוף שורה לתחילת הבאה, ביחס לגובה השורה
@@ -309,6 +310,33 @@ window.StamAnalyze = (function () {
       const gap = (B.fit.a + B.fit.b * xm) - (A.fit.a + A.fit.b * xm + A.bodyH);
       if (gap > 0 && gap < bh * 4) lgRatios.push(gap / bh);
     }
+
+    // עובי קולמוס: עובי הגג (הקו האופקי) הוא רוחב הקולמוס. בודקים כמה פעמים הוא נכנס בשורה:
+    // מקו הגגות של שורה אחת עד קו הגגות של השורה הבאה (האות ועוד הרווח שעד השורה הבאה)
+    // אותיות שהראש שלהן לא גג מלא (ש׳, ט׳, ע׳) נותנות עובי קטן מדי, אז לוקחים את העובי הגבוה מהאמצע (האחוזון ה־70)
+    const q70 = a => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(s.length * 0.7))]; };
+    const pen = penAll.length ? q70(penAll) : 0;
+    const penPairs = [];
+    if (pen) for (let i = 1; i < lineInfo.length; i++) {
+      const A = lineInfo[i - 1], B = lineInfo[i];
+      const xa = Math.max(Math.min(...A.items.map(c => c.cx)), Math.min(...B.items.map(c => c.cx)));
+      const xb = Math.min(Math.max(...A.items.map(c => c.cx)), Math.max(...B.items.map(c => c.cx)));
+      const xm = xb > xa ? (xa + xb) / 2 : W / 2, bh = (A.bodyH + B.bodyH) / 2;
+      const pitch = (B.fit.a + B.fit.b * xm) - (A.fit.a + A.fit.b * xm);
+      if (pitch > bh * 1.2 && pitch < bh * 5) {
+        penPairs.push({ a: i, b: i + 1, v: pitch / pen });
+      }
+    }
+    // זוג שורות שיצא רחוק מאוד מהשאר הוא כנראה טעות בזיהוי (שורה חלקית), אז לא סופרים אותו
+    if (penPairs.length >= 3) { const m = median(penPairs.map(x => x.v)); for (let i = penPairs.length - 1; i >= 0; i--) if (penPairs[i].v < m * 0.8 || penPairs[i].v > m * 1.25) penPairs.splice(i, 1); }
+    const penInfo = pen && penAll.length >= 3 ? {
+      n: penAll.length,
+      line: penPairs.length ? median(penPairs.map(x => x.v)) : null,
+      pairs: penPairs,
+      letter: median(lineInfo.map(L => L.bodyH)) / pen,
+      gap: lgRatios.length ? median(lineInfo.map(L => L.bodyH)) * median(lgRatios) / pen : null,
+      cv: penAll.length > 5 ? std(penAll) / mean(penAll) : null
+    } : null;
 
     const cvGap = allGapsN.length > 5 ? std(allGapsN) / mean(allGapsN) : 0.5;
     const lowFrac = mean(lowFlags);
@@ -358,7 +386,7 @@ window.StamAnalyze = (function () {
     const total = Math.round(mean(Object.values(scores)));
     const facts = {
       lines: lineInfo.length, letters: letterCount, cvGap, lowFrac, lowCount: lowFlags.filter(Boolean).length,
-      roof, seat, seatMarks: marks.filter(m => m.type === 'seat').length, lgMed, lgCv, cvThick, touching, gapMarks: marks.filter(m => m.type === 'gap').length,
+      pen: penInfo, roof, seat, seatMarks: marks.filter(m => m.type === 'seat').length, lgMed, lgCv, cvThick, touching, gapMarks: marks.filter(m => m.type === 'gap').length,
       gridN: grids.length, gridW: gw * 3.1, gridRoof: gr ? gr * 3.1 : null, gridGap: gg ? gg * 3.1 : null, gridMarks: marks.filter(m => m.type === 'grid').length
     };
 

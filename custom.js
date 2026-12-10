@@ -184,7 +184,7 @@
       const imp = improveList(h, r.scores, r.facts, KEYS.length, focusKeys());
       body = `<section class="card set">
           <div style="display:flex;align-items:baseline;gap:10px"><b style="font-size:48px;line-height:1;color:${color(r.total)}">${r.total}</b><span>ציון כללי מתוך 100</span></div>
-          <p class="muted" style="margin:6px 0 0">זיהיתי ${r.facts.lines} שורות ובערך ${r.facts.letters} אותיות.</p>
+          <p class="muted" style="margin:6px 0 0">זיהיתי ${r.facts.lines} שורות ובערך ${r.facts.letters} אותיות.${r.facts.pen && r.facts.pen.line != null ? ` עובי קולמוס בשורה: <b>${(Math.round(r.facts.pen.line * 10) / 10).toLocaleString('he-IL')}</b>.` : ''}</p>
           ${KEYS.filter(k => has(r.scores[k])).map(k => bar(A.METRICS[k].label, r.scores[k])).join('')}
         </section>
         ${window.StamAI ? window.StamAI.block(h, r, 'check') : ''}
@@ -214,7 +214,8 @@
         <button class="btn" data-check-save style="width:100%">${h.icon('check')}שמירת הבדיקה להתקדמות</button>
         <button class="btn btn--ghost" data-check-reset style="width:100%;margin-top:10px">ביטול</button>`;
     } else {
-      body = `<a class="card set" href="#/x/compare" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit"><span style="font-size:30px">${h.icon('file')}</span><span><b>רוצה לבדוק אות אחת מול הלוח?</b><br><span class="muted">השוואה על 9 המשבצות, עם הפערים ומה לתקן</span></span></a>
+      body = `<a class="card set" href="#/x/q" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit"><span style="font-size:30px">${h.icon('search')}</span><span><b>יש לך שאלה מסוימת על הכתב?</b><br><span class="muted">מה עם הגגות, המושבים, כמה עובי קולמוס בשורה</span></span></a>
+        <a class="card set" href="#/x/compare" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit"><span style="font-size:30px">${h.icon('file')}</span><span><b>רוצה לבדוק אות אחת מול הלוח?</b><br><span class="muted">השוואה על 9 המשבצות, עם הפערים ומה לתקן</span></span></a>
         <section class="card set">
           <h3 style="margin-top:0">איך מצלמים</h3>
           <p style="margin:0">מלמעלה וישר, באור טוב ובלי צל. כל הכתב בתוך התמונה, והוא ממלא אותה. בפעם הבאה צלם באותו מקום ובאותו אור, כדי שההשוואה תהיה הוגנת.</p>
