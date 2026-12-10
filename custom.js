@@ -1,3 +1,24 @@
+// הערות אחת אחרי השנייה: כרטיס אחד, עם "ההערה הבאה" ו"הקודמת"
+(function () {
+  const pos = {};
+  window.StamStep = (h, key, items, card) => {
+    if (!items.length) return '';
+    const i = Math.min(pos[key] || 0, items.length - 1);
+    const nav = items.length > 1 ? `<div style="display:flex;gap:8px;align-items:center;margin-top:12px">
+        <button class="btn btn--ghost btn--sm" data-step="${key}" data-d="-1" ${i === 0 ? 'disabled' : ''} style="flex:1">הקודמת</button>
+        <span class="muted" style="font-size:15px;min-width:70px;text-align:center">${i + 1} מתוך ${items.length}</span>
+        <button class="btn btn--sm" data-step="${key}" data-d="1" ${i === items.length - 1 ? 'disabled' : ''} style="flex:1">ההערה הבאה</button></div>` : '';
+    return `<div data-step-box="${key}">${card(items[i], i)}${nav}</div>`;
+  };
+  window.StamStepReset = key => { delete pos[key]; };
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-step]'); if (!b || b.disabled) return;
+    const k = b.dataset.step; pos[k] = Math.max(0, (pos[k] || 0) + Number(b.dataset.d));
+    LazyApp.helpers.render();
+    const box = document.querySelector(`[data-step-box="${k}"]`); if (box) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  });
+})();
+
 // מסך "היום": מה לתרגל היום.
 // בוחר 2 אותיות שהכי צריכות עבודה (קודם "צריך עבודה", אחר כך "בשיפור"; מתוכן אלה שהכי מזמן לא תורגלו),
 // מציג את הכללים שלהן מהחומרים, ומוסיף כלל טכניקה אחד וכלל כללי אחד שמתחלפים כל יום.
@@ -46,6 +67,7 @@
         </div>` : ''}
         ${window.StamFixNotes ? window.StamFixNotes(h, l.id) : ''}
         <div class="list">${lr.map(ruleRow).join('')}</div>
+        ${window.StamDrillBtn ? window.StamDrillBtn(h, lr[0] ? { rule: lr[0] } : { rule: { id: '', letter: l.id } }) : ''}
         ${logBtn(`letter=${encodeURIComponent(l.id)}&when=${iso}&focus=${encodeURIComponent('צורת אות')}${lr[0] ? '&rule=' + encodeURIComponent(lr[0].id) : ''}`, 'רשמתי תרגול של האות הזו')}
       </section>`;
     };
@@ -53,6 +75,7 @@
     const ruleBlock = (r, heading, focus) => r ? `<section class="card set">
         <div class="section__head"><h2>${heading}</h2><a href="#/t/rules/${h.esc(r.id)}">לכלל</a></div>
         <div class="list">${ruleRow(r)}</div>
+        ${window.StamDrillBtn ? window.StamDrillBtn(h, { rule: r }) : ''}
         ${logBtn(`rule=${encodeURIComponent(r.id)}&when=${iso}&focus=${encodeURIComponent(focus)}`, 'רשמתי תרגול')}
       </section>` : '';
 
@@ -100,7 +123,7 @@
 (function () {
   let state = { busy: false, result: null, error: '' };
   const A = window.StamAnalyze;
-  const KEYS = ['s_spacing', 's_height', 's_lines', 's_linegap', 's_weight', 's_grid'];
+  const KEYS = ['s_spacing', 's_height', 's_lines', 's_seats', 's_linegap', 's_weight', 's_grid'];
   const has = v => v !== '' && v != null;
   const iso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   const color = s => s >= 80 ? 'var(--c-green)' : s >= 60 ? 'var(--c-yellow)' : 'var(--c-red)';
@@ -109,9 +132,13 @@
       <div style="height:10px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:6px"><div style="height:100%;width:${s}%;background:${color(s)};border-radius:99px"></div></div>
     </div>`;
 
-  function improveList(h, scores, facts, n = 3) {
+  // מצב תרגיל: כשנכנסים מתרגיל או מתחום, המדד של התרגיל מוצג ראשון, ומספיקה שורה אחת בצילום
+  let drill = { area: '', rule: '' };
+  const focusKeys = () => drill.area && window.STAM_AREAS && window.STAM_AREAS[drill.area] ? (window.STAM_AREAS[drill.area].keys || []) : [];
+  function improveList(h, scores, facts, n = 3, first = []) {
     const rules = h.rows.rules || [];
-    return KEYS.map(k => ({ k, s: scores[k] })).filter(x => has(x.s)).sort((a, b) => a.s - b.s).slice(0, n).filter(x => x.s < 90).map(x => {
+    const rank = x => (first.includes(x.k) ? -1000 : 0) + x.s;
+    return KEYS.map(k => ({ k, s: scores[k] })).filter(x => has(x.s)).sort((a, b) => rank(a) - rank(b)).slice(0, n).filter(x => x.s < 90 || first.includes(x.k)).map(x => {
       const m = A.METRICS[x.k];
       const rs = m.rules.map(id => rules.find(r => r.id === id)).filter(Boolean);
       return { k: x.k, s: x.s, label: m.label, tip: m.tip(facts), rules: rs };
@@ -119,7 +146,7 @@
   }
 
   function progressHtml(h) {
-    const checks = [...(h.rows.checks || [])].filter(c => c.total !== '' && c.total != null).sort((a, b) => String(a.when).localeCompare(String(b.when)) || String(a.created_at).localeCompare(String(b.created_at)));
+    const checks = [...(h.rows.checks || [])].filter(c => !c.drill && c.total !== '' && c.total != null).sort((a, b) => String(a.when).localeCompare(String(b.when)) || String(a.created_at).localeCompare(String(b.created_at)));
     if (!checks.length) return `<section class="section"><div class="empty"><b>עוד אין בדיקות שמורות</b>אחרי הבדיקה הראשונה תראה כאן את ההתקדמות שלך לאורך זמן.</div></section>`;
     const first = checks[0], last = checks[checks.length - 1], prev = checks[checks.length - 2];
     const W = 320, H = 110, P = 14;
@@ -144,11 +171,15 @@
   }
 
   LazyApp.view('check', (params, h) => {
+    const qa = params.get('area') || '', qr = params.get('rule') || '';
+    if (qa !== drill.area || qr !== drill.rule) { drill = { area: qa, rule: qr }; state = { busy: false, result: null, error: '' }; window.StamStepReset('check'); }
+    const DA = drill.area ? (h.rows.areas || []).find(a => a.id === drill.area) : null;
+    const DR = drill.rule ? (h.rows.rules || []).find(x => x.id === drill.rule) : null;
     const r = state.result;
     let body = '';
     if (state.busy) body = `<section class="card set" style="text-align:center"><b>מודד את הכתב...</b><p class="muted">זה לוקח כמה שניות.</p></section>`;
     else if (r) {
-      const imp = improveList(h, r.scores, r.facts);
+      const imp = improveList(h, r.scores, r.facts, KEYS.length, focusKeys());
       body = `<section class="card set">
           <div style="display:flex;align-items:baseline;gap:10px"><b style="font-size:48px;line-height:1;color:${color(r.total)}">${r.total}</b><span>ציון כללי מתוך 100</span></div>
           <p class="muted" style="margin:6px 0 0">זיהיתי ${r.facts.lines} שורות ובערך ${r.facts.letters} אותיות.</p>
@@ -156,13 +187,13 @@
         </section>
         ${window.StamAI ? window.StamAI.block(h, r, 'check') : ''}
         ${r.facts.touching ? `<section class="card set" style="border:2px solid var(--c-red)"><b>${r.facts.touching} מקומות שנראים כמו אותיות נוגעות</b><p style="margin:6px 0 0">מסומנים באדום על התמונה. זו מדידה של צילום ולא בדיקת כשרות. כדאי להראות למגיה.</p></section>` : ''}
-        <section class="section"><div class="section__head"><h2>הכי חשוב לשפר</h2></div>
-          ${imp.length ? imp.map((x, i) => `<div class="card set">
+        <section class="section"><div class="section__head"><h2>${DA ? 'מה לתקן בתרגיל' : 'הכי חשוב לשפר'}</h2></div>
+          ${imp.length ? window.StamStep(h, 'check', imp, (x, i) => `<div class="card set" style="margin:0">
             <b style="font-size:18px">${i + 1}. ${x.label} <span style="color:${color(x.s)}">(${x.s})</span></b>
-            <a href="#/t/areas/a-${({ s_spacing: 'spacing', s_height: 'height', s_lines: 'lines', s_linegap: 'linegap', s_weight: 'weight', s_grid: 'shape' })[x.k]}" style="font-size:15px;display:inline-block;margin-top:4px">ההתקדמות שלך בתחום הזה</a>
+            <a href="#/t/areas/a-${({ s_spacing: 'spacing', s_height: 'height', s_lines: 'lines', s_linegap: 'linegap', s_weight: 'weight', s_grid: 'shape', s_seats: 'seats' })[x.k]}" style="font-size:15px;display:inline-block;margin-top:4px">ההתקדמות שלך בתחום הזה</a>
             <p style="margin:6px 0 10px">${h.esc(x.tip)}</p>
             <div class="list">${x.rules.map(rr => `<a class="item" href="#/t/rules/${h.esc(rr.id)}"><span class="item__main"><b>${h.esc(rr.title)}</b><small>${h.esc(rr.text || '')}</small></span></a>`).join('')}</div>
-          </div>`).join('') : `<div class="empty"><b>הכל נראה אחיד</b>בכל המדדים יצא ציון 90 ומעלה.</div>`}
+          </div>`) : `<div class="empty"><b>הכל נראה אחיד</b>בכל המדדים יצא ציון 90 ומעלה.</div>`}
         </section>
         ${r.weakCmp === 'busy' ? `<section class="card set"><b>משווה את האותיות הכי חלשות ללוח...</b><p class="muted" style="margin:4px 0 0">מזהה כל אות ומניח אותה על 9 המשבצות של הלוח.</p></section>`
           : Array.isArray(r.weakCmp) && r.weakCmp.length ? `<section class="section"><div class="section__head"><h2>האותיות הכי רחוקות מהלוח</h2></div>
@@ -176,7 +207,7 @@
         <section class="card set"><h3 style="margin-top:0">הצילום עם הסימונים</h3>
           <img src="${r.image}" data-zoom alt="הצילום עם סימונים" style="width:100%;border-radius:12px;cursor:zoom-in">
           <p class="muted" style="font-size:14px;margin:6px 0 0">לחיצה על התמונה פותחת אותה בגדול, ואפשר להגדיל באצבעות.</p>
-          <p class="muted" style="font-size:14px;margin:8px 0 0">כתום: אות נמוכה או קצרה מהשורה · צהוב: מרווח צפוף או רחוק מדי · סגול: אות רחוקה מ־9 המשבצות · אדום: נראה נוגע · טורקיז: קו הגגות</p>
+          <p class="muted" style="font-size:14px;margin:8px 0 0">כתום: אות נמוכה או קצרה מהשורה · צהוב: מרווח צפוף או רחוק מדי · סגול: אות רחוקה מ־9 המשבצות · אדום: נראה נוגע · טורקיז: קו הגגות · כחול: קו המושבים, וקו מתחת למושב שבורח ממנו</p>
         </section>
         <button class="btn" data-check-save style="width:100%">${h.icon('check')}שמירת הבדיקה להתקדמות</button>
         <button class="btn btn--ghost" data-check-reset style="width:100%;margin-top:10px">ביטול</button>`;
@@ -187,12 +218,19 @@
           <p style="margin:0">מלמעלה וישר, באור טוב ובלי צל. כל הכתב בתוך התמונה, והוא ממלא אותה. בפעם הבאה צלם באותו מקום ובאותו אור, כדי שההשוואה תהיה הוגנת.</p>
         </section>
         ${state.error ? `<section class="card set" style="border:2px solid var(--c-red)"><b>${h.esc(state.error)}</b></section>` : ''}
-        <label class="btn" style="width:100%;cursor:pointer">${h.icon('camera')}צילום או בחירת תמונה<input type="file" accept="image/*" data-check-file hidden></label>
+        ${h.pickPhoto('data-check-file', 'צילום במצלמה')}
         <p class="muted" style="font-size:14px;margin:12px 0 0">המדידה נעשית בתוך הטלפון, בלי אינטרנט. היא בודקת אחידות, מרווחים, גובה, ישרות, עובי, ו־9 המשבצות של האותיות הרחבות. היא לא מזהה אותיות ולא בודקת כשרות.</p>`;
     }
-    return `${h.top('בדיקת מזוזה', 'מצלמים, ומקבלים מה הכי חשוב לשפר')}
+    const drillCard = DA || DR ? `<section class="card set" style="border:2px solid var(--accent)">
+        <small class="muted">בודקים את התרגיל</small>
+        <h2 style="margin:2px 0 6px">${h.esc(DR ? DR.title : DA.name)}</h2>
+        ${DR && DR.text ? `<p style="margin:0 0 6px">${h.esc(DR.text)}</p>` : DA && DA.how ? `<p style="margin:0 0 6px">${h.esc(DA.how)}</p>` : ''}
+        ${r ? '' : `<p class="muted" style="margin:0;font-size:15px">צלם את השורה או השורות שכתבת בתרגיל. מספיקה שורה אחת, מקרוב, ישר ובאור טוב.</p>`}
+      </section>` : '';
+    return `${h.top(DA || DR ? 'בדיקת הכתב בתרגיל' : 'בדיקת מזוזה', DA || DR ? 'מצלמים את מה שכתבת, ומקבלים מה לתקן' : 'מצלמים, ומקבלים מה הכי חשוב לשפר')}
+      ${drillCard}
       ${body}
-      ${state.busy || r ? '' : progressHtml(h)}
+      ${state.busy || r || DA || DR ? '' : progressHtml(h)}
       <div style="height:90px"></div>`;
   });
 
@@ -202,7 +240,8 @@
     const h = LazyApp.helpers;
     state = { busy: true, result: null, error: '' }; h.render();
     await new Promise(res => setTimeout(res, 30));
-    try { state = { busy: false, result: await A.analyze(inp.files[0]), error: '' }; }
+    window.StamStepReset('check');
+    try { state = { busy: false, result: await A.analyze(inp.files[0], drill.area || drill.rule ? { single: true } : undefined), error: '' }; }
     catch (err) { state = { busy: false, result: null, error: err.message || 'המדידה נכשלה' }; }
     h.render();
     if (state.result) weakCompare(state.result);
@@ -212,9 +251,9 @@
   if (window.StamAI) window.StamAI.register('check', h => {
     const r = state.result; if (!r) return null;
     const sc = KEYS.filter(k => has(r.scores[k])).map(k => `${A.METRICS[k].label}: ${r.scores[k]}`).join(', ');
-    const imp = improveList(h, r.scores, r.facts);
+    const imp = improveList(h, r.scores, r.facts, 4, focusKeys());
     return { target: r, images: [r.image],
-      prompt: `מצורף צילום של מזוזה שכתב הסופר. המערכת כבר מדדה אותה וסימנה על התמונה: כתום = אות נמוכה או קצרה מהשורה, צהוב = מרווח צפוף או רחוק מדי, סגול (9 משבצות) = אות רחבה שרחוקה מהריבוע של הלוח, אדום = נראה נוגע, טורקיז מקווקו = קו הגגות.
+      prompt: `${(() => { const DA = drill.area ? (h.rows.areas || []).find(a => a.id === drill.area) : null; const DR = drill.rule ? (h.rows.rules || []).find(x => x.id === drill.rule) : null; return DA || DR ? `זה צילום של תרגיל, לא של מזוזה שלמה. התרגיל: ${DR ? DR.title + '. ' + (DR.text || '') : DA.name + '. ' + (DA.goal || '')} תתמקד קודם כל בתרגיל הזה.\n` : ''; })()}מצורף צילום של כתב שכתב הסופר. המערכת כבר מדדה אותו וסימנה על התמונה: כתום = אות נמוכה או קצרה מהשורה, צהוב = מרווח צפוף או רחוק מדי, סגול (9 משבצות) = אות רחבה שרחוקה מהריבוע של הלוח, אדום = נראה נוגע, טורקיז מקווקו = קו הגגות.
 הציונים (מתוך 100): ${sc}. ציון כללי ${r.total}. זוהו ${r.facts.lines} שורות ובערך ${r.facts.letters} אותיות.${r.facts.touching ? ` יש ${r.facts.touching} מקומות שנראים נוגעים.` : ''}
 מה שהמערכת מצאה: ${imp.map(x => x.label + ': ' + x.tip).join(' | ') || 'הכל אחיד'}.
 תסתכל בעצמך על הצילום, ותן: 1. משפט אחד על הרושם הכללי. 2. שלושה דברים שהכי כדאי לתקן, כל אחד עם מה בדיוק לעשות בתרגול הבא. 3. דבר אחד שנעשה טוב. אם ראית משהו שהמדידה פספסה, תגיד. עד 220 מילים.` };
@@ -246,10 +285,13 @@
     if (e.target.closest('[data-check-reset]')) { state = { busy: false, result: null, error: '' }; h.render(); return; }
     if (!e.target.closest('[data-check-save]') || !state.result) return;
     const r = state.result;
-    const imp = improveList(h, r.scores, r.facts);
-    const n = (h.rows.checks || []).length + 1;
+    const imp = improveList(h, r.scores, r.facts, 3, focusKeys());
+    const n = (h.rows.checks || []).filter(c => !c.drill).length + 1;
+    const DA = drill.area ? (h.rows.areas || []).find(a => a.id === drill.area) : null;
+    const DR = drill.rule ? (h.rows.rules || []).find(x => x.id === drill.rule) : null;
     const row = {
-      when: iso(), title: `בדיקה ${n}`, total: r.total, ...r.scores, touching: r.facts.touching,
+      when: iso(), title: DA || DR ? `תרגיל: ${(DR || DA).title || DA.name}` : `בדיקה ${n}`, total: r.total, ...r.scores, touching: r.facts.touching,
+      ...(DA || DR ? { drill: drill.area || 'rule', rule: drill.rule || '' } : {}),
       top1: imp[0] ? imp[0].label : 'הכל אחיד',
       summary: imp.map((x, i) => `${i + 1}. ${x.label} (${x.s}): ${x.tip}`).join('\n'),
       ai: r.ai && r.ai.text ? r.ai.text : '',
@@ -299,8 +341,11 @@
         <b>התיקון שלך${f.about && f.about !== 'התיאור של האות' ? ' (' + h.esc(f.about) + ')' : ''}: </b>${h.esc(f.text || 'יש הסבר בהקלטה')}${audio(f)}</div>`).join('') : '';
   };
 
+  let cmpRule = '';
   LazyApp.view('compare', (params, h) => {
     const qa = params.get('area'), q = params.get('letter');
+    cmpRule = params.get('rule') || '';
+    const DR = cmpRule ? (h.rows.rules || []).find(x => x.id === cmpRule) : null;
     if (qa && AREA_CMP[qa]) { if (st.area !== qa) st = fresh(AREA_CMP[qa].set[0], qa); }
     else { const ch = q ? q.replace(/^l-/, '') : st.ch; if (st.area || (ch !== st.ch && ORDER.includes(ch))) st = fresh(ORDER.includes(ch) ? ch : 'ב'); }
     const AR = st.area ? (h.rows.areas || []).find(a => a.id === st.area) : null;
@@ -327,9 +372,11 @@
     else body = `<section class="card set"><h3 style="margin-top:0">איך מצלמים</h3>
         <p style="margin:0">מקרוב, מלמעלה וישר, באור טוב. אפשר אות אחת, או שורה שלמה: ${AR ? 'אני אמצא לבד את האות הכי מתאימה' : `אני אמצא לבד את ה${h.esc(st.ch)} הכי ברורה`}.</p></section>
         ${st.error ? `<section class="card set" style="border:2px solid var(--c-red)"><b>${h.esc(st.error)}</b></section>` : ''}
-        <label class="btn" style="width:100%;cursor:pointer">${h.icon('camera')}${AR ? 'צילום או בחירת תמונה' : 'צילום או בחירת תמונה של ' + h.esc(st.ch)}<input type="file" accept="image/*" data-cmp-file hidden></label>`;
+        ${h.pickPhoto('data-cmp-file', AR ? 'צילום במצלמה' : 'צילום של ' + h.esc(st.ch))}`;
 
     return `${h.top(AR ? 'צילום לתחום: ' + AR.name : 'השוואה ללוח', AR ? 'האות הכי מתאימה מהצילום, על 9 המשבצות' : 'האות שלך על 9 המשבצות של הלוח')}
+      ${DR ? `<section class="card set" style="border:2px solid var(--accent)"><small class="muted">בודקים את התרגיל</small>
+        <h2 style="margin:2px 0 6px">${h.esc(DR.title)}</h2>${DR.text ? `<p style="margin:0">${h.esc(DR.text)}</p>` : ''}</section>` : ''}
       ${st.result || st.url || AR ? '' : picker}
       ${st.result ? '' : desc}
       ${body}
@@ -374,15 +421,14 @@
       ${AR ? `<section class="card set"><h3 style="margin-top:0">${h.esc(AR.name)}: המדידה על ה${h.esc(ch)}</h3>${areaRows || `<p class="muted" style="margin:0">באות הזו אין מדידה ישירה של התחום. כדאי לצלם אות מתוך ${AREA_CMP[AR.id].set.split('').join(' ')}.</p>`}
         <a href="#/t/areas/${h.esc(AR.id)}" style="display:inline-block;margin-top:10px;font-size:15px">ההתקדמות שלך בתחום</a></section>` : ''}
       <section class="section"><div class="section__head"><h2>הכי חשוב לתקן</h2></div>
-        ${top.length ? top.map((g, i) => `<div class="card set">
+        ${shown.length ? window.StamStep(h, 'cmp', shown, (g, i) => `<div class="card set" style="margin:0">
           <b style="font-size:18px">${i + 1}. ${h.esc(g.label)}</b>
           <p style="margin:6px 0 4px">${h.esc(g.text)}</p>
           ${g.tip ? `<p class="muted" style="margin:0 0 8px">${h.esc(g.tip)}</p>` : ''}
           <div class="list">${rulesFor(g).map(ruleLink).join('')}</div>
           ${GAP_AREA[g.key] && (!AR || GAP_AREA[g.key] !== AR.id) ? `<a href="#/t/areas/${GAP_AREA[g.key]}" style="display:inline-block;margin-top:8px;font-size:15px">ההתקדמות שלך בתחום הזה</a><br>` : ''}
           <a class="btn btn--ghost btn--sm" href="${newFix(id, g.label, 'לא לסמן יותר')}" style="margin-top:10px">${h.icon('mic')}המערכת טועה כאן? תסביר לי</a>
-        </div>`).join('') : `<div class="empty"><b>לא מצאתי פערים משמעותיים</b>האות שלך יושבת על המשבצות כמו בלוח.</div>`}
-        ${rest.length ? `<details class="card set"><summary><b>עוד ${rest.length} הבדלים קטנים</b></summary><div class="list" style="margin-top:8px">${rest.map(g => `<div class="item"><span class="item__main"><b>${h.esc(g.label)}</b><small>${h.esc(g.text)}</small></span><a href="${newFix(id, g.label, 'לא לסמן יותר')}" style="font-size:14px;flex:none">טעות?</a></div>`).join('')}</div></details>` : ''}
+        </div>`) : `<div class="empty"><b>לא מצאתי פערים משמעותיים</b>האות שלך יושבת על המשבצות כמו בלוח.</div>`}
         ${hidden ? `<p class="muted" style="font-size:14px">${hidden === 1 ? 'הבדל אחד לא מוצג' : hidden + ' הבדלים לא מוצגים'}, כי סימנת שהמערכת טועה בהם.</p>` : ''}
       </section>
       ${letterRules.length ? `<section class="section"><div class="section__head"><h2>הכללים של ${h.esc(ch)} מהחומרים</h2></div><div class="list">${letterRules.map(ruleLink).join('')}</div></section>` : ''}
@@ -404,7 +450,8 @@
     const arRules = AR && window.STAM_AREAS && window.STAM_AREAS[AR.id] ? window.STAM_AREAS[AR.id].rules || [] : [];
     return { target: r, images: [r.summaryImg],
       rules: window.StamAI.rulesText(h, x => x.letter === id || x.category === 'מבנה 9 המשבצות' || arRules.includes(x.id)),
-      prompt: `מצורפת תמונה של האות ${ch}׳ שכתב הסופר, מול האות מלוח צורת האותיות. מימין לשמאל: האות בצילום שלו, האות בלוח, האות שלו מונחת על 9 המשבצות של הלוח (קווים אדומים), וההבדל (שחור = כמו בלוח, אדום = חסר אצלו, כתום = מיותר אצלו).
+      prompt: `${cmpRule && (h.rows.rules || []).find(x => x.id === cmpRule) ? `הסופר מתרגל עכשיו את הכלל: ${(h.rows.rules || []).find(x => x.id === cmpRule).title}. ${(h.rows.rules || []).find(x => x.id === cmpRule).text || ''} תתמקד קודם כל בכלל הזה.
+` : ''}מצורפת תמונה של האות ${ch}׳ שכתב הסופר, מול האות מלוח צורת האותיות. מימין לשמאל: האות בצילום שלו, האות בלוח, האות שלו מונחת על 9 המשבצות של הלוח (קווים אדומים), וההבדל (שחור = כמו בלוח, אדום = חסר אצלו, כתום = מיותר אצלו).
 התאמה ללוח: ${r.match}%.${L.shape ? ` תיאור האות בלוח: ${L.shape}` : ''}${AR ? ` הסופר עובד עכשיו על התחום: ${AR.name}.` : ''}
 הפערים שהמערכת מדדה: ${gaps.map(g => g.text).join(' | ') || 'אין פערים משמעותיים'}.${fx.length ? ` הערות שהסופר עצמו רשם על האות (הן קודמות למדידה): ${fx.join(' | ')}.` : ''}
 תסתכל על התמונה ותן: 1. מה הדבר הכי חשוב לתקן באות הזו, ואיך לתקן אותו ביד ובקולמוס. 2. עוד דבר אחד או שניים. 3. מה כבר טוב. אם המדידה טועה לדעתך (למשל צל או כתם), תגיד. עד 180 מילים.` };
@@ -423,7 +470,7 @@
   }
   async function run(opt) {
     const h = LazyApp.helpers;
-    st.busy = true; st.error = ''; h.render();
+    st.busy = true; st.error = ''; window.StamStepReset('cmp'); h.render();
     await new Promise(res => setTimeout(res, 30));
     try {
       if (opt && opt.point) {
@@ -457,7 +504,7 @@
       return;
     }
     const pick = e.target.closest('[data-cmp-pick]');
-    if (pick && st.results) { st.result = st.results[Number(pick.dataset.cmpPick)]; h.render(); window.scrollTo(0, 0); return; }
+    if (pick && st.results) { window.StamStepReset('cmp'); st.result = st.results[Number(pick.dataset.cmpPick)]; h.render(); window.scrollTo(0, 0); return; }
     if (e.target.closest('[data-cmp-tapmode]')) { st.result = null; st.error = ''; h.render(); window.scrollTo(0, 0); return; }
     if (e.target.closest('[data-cmp-reset]')) { if (st.url) URL.revokeObjectURL(st.url); st = fresh(st.ch, st.area); h.render(); return; }
     if (e.target.closest('[data-cmp-save]') && st.result) {
@@ -465,7 +512,7 @@
       const gaps = r.gaps.filter(g => !ign.has(g.label)).slice(0, 3);
       try {
         const F = r.features || {}; const sc = k => F[k] && F[k].ref ? Math.max(0, Math.round(100 - Math.abs(F[k].user - F[k].ref) / F[k].ref * 100)) : '';
-        await h.save('practices', { when: iso(), letter: id, focus: 'צורת אות', match: r.match, area: st.area || ('דהחתרזךןףץק'.includes(r.letter) ? 'a-legs' : 'a-shape'),
+        await h.save('practices', { when: iso(), letter: id, rule: cmpRule, focus: 'צורת אות', match: r.match, area: st.area || ('דהחתרזךןףץק'.includes(r.letter) ? 'a-legs' : 'a-shape'),
           s_roof: sc('roof'), s_base: sc('base'), s_gap: sc('gap'), s_width: sc('width'), s_stroke: sc('stroke'),
           s_sharp: F.sharp ? Math.max(0, Math.round(100 - Math.max(0, F.sharp.user - F.sharp.ref - 0.1) / F.sharp.ref * 100)) : '', s_tagin: F.tagin ? (F.tagin.user ? Math.round(((sc('tagin') || 0) + (F.taghead ? sc('taghead') || 0 : sc('tagin') || 0)) / 2) : 0) : '',
           feel: r.match >= 80 ? 'הצליח' : r.match >= 60 ? 'בסדר' : 'קשה', photo: r.userImg, ai: r.ai && r.ai.text ? r.ai.text : '', notes: gaps.length ? 'מה לתקן: ' + gaps.map((g, i) => `${i + 1}. ${g.text}`).join(' ') : 'בלי פערים משמעותיים מול הלוח.' });
@@ -494,6 +541,7 @@
     'a-linegap': { src: 'check', keys: ['s_linegap'], rules: ['r1', 'r2', 'r67'] },
     'a-height': { src: 'check', keys: ['s_height'], rules: ['r60', 'r6', 'r9'] },
     'a-lines': { src: 'check', keys: ['s_lines'], rules: ['r28', 'r9'] },
+    'a-seats': { src: 'check', keys: ['s_seats'], rules: ['r30', 'r31', 'r10', 'r73'] },
     'a-weight': { src: 'check', keys: ['s_weight'], rules: ['r7', 'r8', 'r22', 'r16'] },
     'a-legs': { src: 'cmp', keys: ['match'], letters: LEGS, rules: ['r68', 'r47', 'r74', 'r33', 'r34', 'r48', 'r12'] },
     'a-roofs': { src: 'cmp', keys: ['s_roof', 's_base'], rules: ['r67', 'r73', 'r30', 'r31'] },
@@ -507,7 +555,7 @@
     'a-roll': { src: 'self', rules: ['r25', 'r26', 'r27', 'r29'] }
   };
   window.STAM_AREAS = AREAS;
-  const FOCUS = { 'a-spacing': 'מרווחים ואיזון לובן', 'a-linegap': 'מרווחים ואיזון לובן', 'a-height': 'משיכת קווים', 'a-lines': 'משיכת קווים', 'a-weight': 'משקלים ונטיות',
+  const FOCUS = { 'a-spacing': 'מרווחים ואיזון לובן', 'a-linegap': 'מרווחים ואיזון לובן', 'a-height': 'משיכת קווים', 'a-lines': 'משיכת קווים', 'a-seats': 'משיכת קווים', 'a-weight': 'משקלים ונטיות',
     'a-legs': 'ירכות', 'a-roofs': 'מבנה 9 המשבצות', 'a-width': 'מבנה 9 המשבצות', 'a-strokes': 'משקלים ונטיות', 'a-shape': 'מבנה 9 המשבצות',
     'a-sharp': 'חדות וקוצים', 'a-tagin': 'חדות וקוצים', 'a-slant': 'משקלים ונטיות', 'a-tech': 'משיכת קווים', 'a-roll': 'גלגול הקולמוס' };
   const SRC_LABEL = { check: 'נמדד מבדיקת מזוזה', cmp: 'נמדד מההשוואות ללוח', self: 'לפי הציון שאתה נותן לעצמך' };
@@ -559,6 +607,80 @@
     }
   }
   window.StamSyncAreas = syncAreas;
+  // "בדיקת הכתב שלי בתרגיל הזה": לכל כלל ולכל תחום, הבדיקה שמתאימה לו
+  const CAT_AREA = { 'מבנה 9 המשבצות': 'a-shape', 'צורת אות': 'a-shape', 'טכניקה ומשיכת קווים': 'a-tech', 'משקלים ונטיות': 'a-weight', 'איזון לובן ומרווחים': 'a-spacing', 'אחידות': 'a-height', 'חדות': 'a-sharp' };
+  const ruleArea = rule => (Object.keys(AREAS).find(id => (AREAS[id].rules || []).includes(rule.id))) || CAT_AREA[rule.category] || 'a-shape';
+  function drillHref(o) {
+    const rule = o.rule || null;
+    const rq = rule && rule.id ? `&rule=${encodeURIComponent(rule.id)}` : '';
+    if (rule && rule.letter) return `#/x/compare?letter=${encodeURIComponent(rule.letter)}${rq}`;
+    const area = o.area || ruleArea(rule);
+    const src = (AREAS[area] || { src: 'self' }).src;
+    if (src === 'check') return `#/x/check?area=${encodeURIComponent(area)}${rq}`;
+    if (src === 'cmp') return `#/x/compare?area=${encodeURIComponent(area)}${rq}`;
+    return `#/x/drill?area=${encodeURIComponent(area)}${rq}`;
+  }
+  window.StamDrillBtn = (h, o, ghost) => `<a class="btn ${ghost ? 'btn--ghost' : ''}" href="${drillHref(o)}" style="width:100%;margin-top:10px">${h.icon('camera')}בדיקת הכתב שלי בתרגיל הזה</a>`;
+
+  // בדיקה של תרגיל בלי מדידה אוטומטית (טכניקה, נטיות, גלגול): צילום, חוות דעת של קלוד, וציון עצמי
+  let dr = { key: '', photo: '', busy: false };
+  LazyApp.view('drill', (params, h) => {
+    const area = (h.rows.areas || []).find(a => a.id === params.get('area'));
+    const rule = (h.rows.rules || []).find(x => x.id === params.get('rule'));
+    const key = (area ? area.id : '') + '|' + (rule ? rule.id : '');
+    if (dr.key !== key) dr = { key, photo: '', busy: false, area, rule };
+    dr.area = area; dr.rule = rule;
+    if (!area && !rule) return `${h.top('בדיקת התרגיל', '', true)}<div class="empty"><b>לא מצאתי את התרגיל</b></div>`;
+    return `${h.top('בדיקת הכתב בתרגיל', 'מצלמים את מה שכתבת, ומקבלים חוות דעת', true)}
+      <section class="card set" style="border:2px solid var(--accent)">
+        <small class="muted">בודקים את התרגיל</small>
+        <h2 style="margin:2px 0 6px">${h.esc(rule ? rule.title : area.name)}</h2>
+        <p style="margin:0">${h.esc(rule ? rule.text || '' : area.how || '')}</p>
+      </section>
+      ${dr.photo ? `<section class="card set"><img src="${dr.photo}" data-zoom alt="הצילום של התרגיל" style="width:100%;border-radius:12px;cursor:zoom-in"></section>
+        ${window.StamAI ? window.StamAI.block(h, dr, 'drill') : ''}
+        <section class="card set"><h3 style="margin-top:0">כמה אתה נותן לעצמך?</h3>
+          <div style="display:flex;flex-wrap:wrap;gap:6px">${[1,2,3,4,5,6,7,8,9,10].map(n => `<button class="chip-btn" data-drill-score="${n}" style="min-width:42px${dr.score === n ? ';background:var(--accent);color:#fff' : ''}">${n}</button>`).join('')}</div>
+          <button class="btn" data-drill-save style="width:100%;margin-top:12px" ${dr.score ? '' : 'disabled'}>${h.icon('check')}שמירה כתרגול</button>
+          <button class="btn btn--ghost" data-drill-reset style="width:100%;margin-top:10px">צילום אחר</button></section>`
+      : `<section class="card set"><p style="margin:0 0 12px">צלם את מה שכתבת בתרגיל, מקרוב וישר, באור טוב.</p>${h.pickPhoto('data-drill-file', 'צילום במצלמה')}</section>`}
+      <div style="height:90px"></div>`;
+  });
+  if (window.StamAI) window.StamAI.register('drill', h => dr.photo ? { target: dr, images: [dr.photo],
+    rules: window.StamAI.rulesText(h, x => (dr.rule && x.id === dr.rule.id) || (dr.area && (AREAS[dr.area.id] || {}).rules && AREAS[dr.area.id].rules.includes(x.id))),
+    prompt: `מצורף צילום של תרגיל שהסופר כתב עכשיו. התרגיל: ${dr.rule ? dr.rule.title + (dr.rule.text ? ': ' + dr.rule.text : '') : dr.area.name + '. ' + (dr.area.goal || '') + ' ' + (dr.area.how || '')}
+תסתכל על הצילום ותבדוק רק לפי התרגיל הזה. תן: 1. כמה זה קרוב למטרה של התרגיל, במשפט אחד. 2. ההערה הכי חשובה, עם מה לעשות ביד ובקולמוס. 3. עוד הערה אחת או שתיים. 4. מה כבר טוב. בסוף, ציון מ־1 עד 10. עד 180 מילים.` } : null);
+  document.addEventListener('change', async e => {
+    const f = e.target.closest('[data-drill-file]'); if (!f || !f.files[0]) return;
+    try { dr.photo = await shrinkImg(f.files[0], 1400); dr.ai = null; dr.score = 0; } catch { LazyApp.helpers.toast('לא הצלחתי לפתוח את הצילום'); }
+    LazyApp.helpers.render();
+  });
+  document.addEventListener('click', async e => {
+    const h = LazyApp.helpers;
+    const sc = e.target.closest('[data-drill-score]'); if (sc) { dr.score = Number(sc.dataset.drillScore); h.render(); return; }
+    if (e.target.closest('[data-drill-reset]')) { dr.photo = ''; dr.ai = null; dr.score = 0; h.render(); return; }
+    if (!e.target.closest('[data-drill-save]') || !dr.photo || !dr.score) return;
+    const areaId = dr.area ? dr.area.id : (dr.rule ? ruleArea(dr.rule) : '');
+    try {
+      await h.save('practices', { when: iso(), area: areaId, rule: dr.rule ? dr.rule.id : '', focus: FOCUS[areaId] || 'צורת אות', score: dr.score,
+        feel: dr.score >= 8 ? 'הצליח' : dr.score >= 5 ? 'בסדר' : 'קשה', photo: await shrinkImg(dr.photo, 900), ai: dr.ai && dr.ai.text ? dr.ai.text : '' });
+      syncAreas(h);
+      dr.photo = ''; dr.ai = null; dr.score = 0; h.render(); h.toast('נשמר כתרגול');
+    } catch (err) { h.toast(err.message || 'השמירה נכשלה'); }
+  });
+  function shrinkImg(src, max) {
+    return new Promise((res, rej) => {
+      const u = typeof src === 'string' ? src : URL.createObjectURL(src); const i = new Image();
+      i.onload = () => { const k = Math.min(1, max / Math.max(i.width, i.height)); const c = document.createElement('canvas'); c.width = Math.round(i.width * k); c.height = Math.round(i.height * k); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); if (typeof src !== 'string') URL.revokeObjectURL(u); res(c.toDataURL('image/jpeg', 0.85)); };
+      i.onerror = rej; i.src = u;
+    });
+  }
+
+  // בכרטיס של כל כלל: בדיקת הכתב בתרגיל
+  LazyApp.detail((t, r, h) => t.id !== 'rules' ? '' : `<section class="card set">
+      <p style="margin:0" class="muted">כתבת לפי הכלל הזה? צלם, וקבל בדיקה של הכתב לפי מה שהכלל דורש.</p>
+      ${window.StamDrillBtn(h, { rule: r })}</section>`);
+
   const measureHref = id => { const A = AREAS[id] || { src: 'self' }; return A.src === 'check' ? '#/x/check' : A.src === 'cmp' ? `#/x/compare?area=${encodeURIComponent(id)}` : `#/t/practices/new?area=${encodeURIComponent(id)}&when=${iso()}&focus=${encodeURIComponent(FOCUS[id] || 'צורת אות')}`; };
   const actLabel = id => ({ check: 'בדיקת מזוזה', cmp: 'צילום ובדיקה' })[(AREAS[id] || {}).src] || 'רישום תרגול';
   const weakestArea = h => (h.rows.areas || []).map(a => ({ a, pts: series(h, a.id) })).filter(x => x.pts.length).sort((x, y) => x.pts[x.pts.length - 1].v - y.pts[y.pts.length - 1].v)[0];
@@ -675,7 +797,7 @@
     const v = w.pts[w.pts.length - 1].v;
     return `<section class="card set"><div class="section__head"><h2>התחום להיום: ${h.esc(w.a.name)}</h2><a href="#/t/areas/${h.esc(w.a.id)}">לתחום</a></div>
       <p style="margin:0 0 6px">הציון האחרון: <b style="color:${color(v)}">${v}</b>. ${h.esc(w.a.how || '')}</p>
-      <a class="btn" href="${measureHref(w.a.id)}" style="width:100%;margin-top:8px">${h.icon('camera')}${AREAS[w.a.id] && AREAS[w.a.id].src !== 'self' ? 'צילום ובדיקה אחרי התרגול' : 'רישום התרגול וציון'}</a></section>`;
+      <a class="btn" href="${drillHref({ area: w.a.id })}" style="width:100%;margin-top:8px">${h.icon('camera')}בדיקת הכתב שלי בתרגיל הזה</a></section>`;
   };
 
   LazyApp.view('areas', (params, h) => {
@@ -714,10 +836,9 @@
     const last = pts[pts.length - 1], prev = pts[pts.length - 2], first = pts[0];
     const rules = (h.rows.rules || []);
     const rr = (A.rules || []).map(id => rules.find(x => x.id === id)).filter(Boolean);
-    const measure = A.src === 'check' ? `<a class="btn" href="#/x/check" style="width:100%">${h.icon('camera')}מדידה חדשה: בדיקת מזוזה</a>`
-      : A.src === 'cmp' ? `<a class="btn" href="#/x/compare?area=${encodeURIComponent(r.id)}" style="width:100%">${h.icon('camera')}צילום ובדיקה של ה${h.esc(r.name)}</a>${A.alsoCheck ? `<a class="btn btn--ghost" href="#/x/check" style="width:100%;margin-top:10px">${h.icon('camera')}מדידה חדשה: בדיקת מזוזה</a>` : ''}`
-      : '';
-    const selfBtn = `<a class="btn ${A.src === 'self' ? '' : 'btn--ghost'}" href="#/t/practices/new?area=${encodeURIComponent(r.id)}&when=${iso()}&focus=${encodeURIComponent(FOCUS[r.id] || 'צורת אות')}" style="width:100%;margin-top:10px">${h.icon('plus')}רישום תרגול וציון עצמי בתחום הזה</a>`;
+    const measure = `<a class="btn" href="${drillHref({ area: r.id })}" style="width:100%">${h.icon('camera')}בדיקת הכתב שלי בתרגיל הזה</a>`
+      + (A.src === 'check' ? `<a class="btn btn--ghost" href="#/x/check" style="width:100%;margin-top:10px">${h.icon('camera')}בדיקת מזוזה שלמה</a>` : A.alsoCheck ? `<a class="btn btn--ghost" href="#/x/check" style="width:100%;margin-top:10px">${h.icon('camera')}מדידה חדשה: בדיקת מזוזה</a>` : '');
+    const selfBtn = `<a class="btn btn--ghost" href="#/t/practices/new?area=${encodeURIComponent(r.id)}&when=${iso()}&focus=${encodeURIComponent(FOCUS[r.id] || 'צורת אות')}" style="width:100%;margin-top:10px">${h.icon('plus')}רישום תרגול וציון עצמי בתחום הזה</a>`;
     const self = A.src === 'self' || A.withSelf ? [] : selfScores(h, r.id);
     const photos = (h.rows.practices || []).filter(p => p.area === r.id && p.photo).sort(byTime).reverse().slice(0, 12);
     const gallery = `<section class="card set"><h3 style="margin-top:0">הצילומים שלך בתחום הזה</h3>

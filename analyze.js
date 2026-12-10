@@ -206,10 +206,11 @@ window.StamAnalyze = (function () {
       else lines.push({ items: [c], cyAvg: c.cy });
     }
     const good = lines.filter(L => L.items.length >= 3);
-    if (good.length < 2) throw new Error('לא הצלחתי לזהות שורות. ודא שהתמונה ישרה ושכל המזוזה בתוכה.');
+    const minL = opt && opt.single ? 1 : 2; // בתרגול מספיקה שורה אחת
+    if (good.length < minL) throw new Error(minL === 1 ? 'לא מצאתי שורה של כתב. צלם מקרוב, באור טוב, ושהשורה תהיה ישרה בתמונה.' : 'לא הצלחתי לזהות שורות. ודא שהתמונה ישרה ושכל המזוזה בתוכה.');
 
     const marks = []; // סימונים לציור
-    const allGapsN = [], lowFlags = [], roofRes = [], thick = [], grids = [];
+    const allGapsN = [], lowFlags = [], roofRes = [], seatRes = [], thick = [], grids = [];
     let letterCount = 0, touching = 0;
     // רצועת השורה: לפי אותיות בגובה רגיל בלבד (בלי ל׳, בלי אותיות יורדות, בלי יו״ד)
     const bandOf = items => {
@@ -237,7 +238,7 @@ window.StamAnalyze = (function () {
       if (bi >= 0 && bo > 0.45) groups[bi].push(c);
     }
     const lineInfo = groups.filter(g => g.length >= 3).map(items => ({ items, ...bandOf(items) }));
-    if (lineInfo.length < 2) throw new Error('לא הצלחתי לזהות שורות. ודא שהתמונה ישרה ושכל המזוזה בתוכה.');
+    if (lineInfo.length < minL) throw new Error(minL === 1 ? 'לא מצאתי שורה של כתב. צלם מקרוב, באור טוב, ושהשורה תהיה ישרה בתמונה.' : 'לא הצלחתי לזהות שורות. ודא שהתמונה ישרה ושכל המזוזה בתוכה.');
     const coreMed = median(lineInfo.map(l => l.core));
 
     for (const L of lineInfo) {
@@ -257,6 +258,18 @@ window.StamAnalyze = (function () {
       // ישרות: כמה הגגות סוטים מהקו (בלי האותיות החריגות, שנמדדות בנפרד)
       const inRes = res.filter(r => Math.abs(r) < 0.25).map(Math.abs);
       if (inRes.length >= 4) roofRes.push(median(inRes) * 1.48);
+      // ישרות המושבים: קו ישר דרך תחתית האותיות (המושבים), באותה שיטה כמו הגגות
+      let sfit = fitLine(bodies.map(c => [c.cx, c.y1]));
+      for (let k = 0; k < 2; k++) {
+        const inl = bodies.filter(c => Math.abs(c.y1 - (sfit.a + sfit.b * c.cx)) < bodyH * 0.18);
+        if (inl.length >= 4) sfit = fitLine(inl.map(c => [c.cx, c.y1]));
+      }
+      L.sfit = sfit;
+      const sres = bodies.map(c => (c.y1 - (sfit.a + sfit.b * c.cx)) / bodyH);
+      const sIn = sres.filter(r => Math.abs(r) < 0.25).map(Math.abs);
+      if (sIn.length >= 4) seatRes.push(median(sIn) * 1.48);
+      // מושב שבורח מהקו (עולה או יורד יותר מ־12% מגובה האות) מסומן בכחול
+      bodies.forEach((c, i) => { if (Math.abs(sres[i]) > 0.12 && Math.abs(sres[i]) < 0.4) marks.push({ type: 'seat', c, up: sres[i] < 0 }); });
       // גובה: בסת״ם האותיות תלויות מהשרטוט, אז הגג של כל אות צריך לגעת בקו הגגות. גג נמוך מדי (כמו ר׳ נמוכה) מסומן
       bodies.forEach((c, i) => {
         const flag = res[i] > 0.18;
@@ -299,7 +312,7 @@ window.StamAnalyze = (function () {
 
     const cvGap = allGapsN.length > 5 ? std(allGapsN) / mean(allGapsN) : 0.5;
     const lowFrac = mean(lowFlags);
-    const roof = median(roofRes);
+    const roof = median(roofRes), seat = median(seatRes);
     const lgMed = median(lgRatios), lgCv = lgRatios.length > 1 ? std(lgRatios) / mean(lgRatios) : 0;
     const cvThick = thick.length > 5 ? std(thick) / mean(thick) : 0.4;
 
@@ -308,7 +321,7 @@ window.StamAnalyze = (function () {
     const gw = median(grids.map(g => g.w)), gr = median(grids.filter(g => g.roof != null).map(g => g.roof)), gg = median(grids.filter(g => g.gap != null).map(g => g.gap));
     const over = (v, t, tol) => Math.max(0, Math.abs(v - t) - tol);
     let gridScore = null, weak = [];
-    if (grids.length >= 4) {
+    if (grids.length >= 6) {
       gridScore = 100 - over(gw, G.w, 0.05) * 220;
       if (gr) gridScore -= over(gr, G.roof, 0.04) * 260;
       if (gg) gridScore -= over(gg, G.gap, 0.05) * 200;
@@ -336,11 +349,16 @@ window.StamAnalyze = (function () {
       s_linegap: Math.round(clamp(100 - Math.abs(lgMed - 1) * 90 - lgCv * 120)),
       s_weight: Math.round(clamp(100 - (cvThick - 0.12) * 220))
     };
+    if (!lgRatios.length) delete scores.s_linegap; // שורה אחת: אין רווח בין שורות למדוד
+    // כשיש מעט אותיות (צילום של תרגיל קצר) לא נותנים ציון שאין לו מספיק נתונים
+    if (allGapsN.length < 12) delete scores.s_spacing;
+    if (thick.length < 10) delete scores.s_weight;
+    if (seatRes.length) scores.s_seats = Math.round(clamp(100 - (seat - 0.03) * 700));
     if (gridScore != null) scores.s_grid = gridScore;
     const total = Math.round(mean(Object.values(scores)));
     const facts = {
       lines: lineInfo.length, letters: letterCount, cvGap, lowFrac, lowCount: lowFlags.filter(Boolean).length,
-      roof, lgMed, lgCv, cvThick, touching, gapMarks: marks.filter(m => m.type === 'gap').length,
+      roof, seat, seatMarks: marks.filter(m => m.type === 'seat').length, lgMed, lgCv, cvThick, touching, gapMarks: marks.filter(m => m.type === 'gap').length,
       gridN: grids.length, gridW: gw * 3.1, gridRoof: gr ? gr * 3.1 : null, gridGap: gg ? gg * 3.1 : null, gridMarks: marks.filter(m => m.type === 'grid').length
     };
 
@@ -352,11 +370,16 @@ window.StamAnalyze = (function () {
       o.strokeStyle = 'rgba(33,173,173,.75)'; o.setLineDash([coreMed / 3, coreMed / 5]);
       const xs = L.items.map(i => i.cx); const xa = Math.min(...xs), xb = Math.max(...xs);
       o.beginPath(); o.moveTo(xa, L.fit.a + L.fit.b * xa); o.lineTo(xb, L.fit.a + L.fit.b * xb); o.stroke();
+      if (L.sfit) { // קו המושבים
+        o.strokeStyle = 'rgba(28,126,214,.7)';
+        o.beginPath(); o.moveTo(xa, L.sfit.a + L.sfit.b * xa); o.lineTo(xb, L.sfit.a + L.sfit.b * xb); o.stroke();
+      }
     }
     o.setLineDash([]);
     const box = (c, col) => { o.strokeStyle = col; o.strokeRect(c.x0 - 3, c.y0 - 3, c.w + 6, c.h + 6); };
     for (const m of marks) {
       if (m.type === 'height') box(m.c, '#E8590C');
+      if (m.type === 'seat') { o.save(); o.strokeStyle = '#1C7ED6'; o.lineWidth *= 1.5; o.beginPath(); o.moveTo(m.c.x0, m.c.y1 + 4); o.lineTo(m.c.x1, m.c.y1 + 4); o.stroke(); o.restore(); }
       if (m.type === 'gap') { o.fillStyle = 'rgba(250,176,5,.45)'; const x0 = Math.min(m.a.x0, m.b.x1), x1 = Math.max(m.a.x0, m.b.x1); o.fillRect(x0 - 2, Math.min(m.a.y0, m.b.y0), Math.max(4, x1 - x0 + 4), Math.max(m.a.y1, m.b.y1) - Math.min(m.a.y0, m.b.y0)); }
       if (m.type === 'touch') { o.strokeStyle = '#E03131'; o.lineWidth *= 1.6; o.beginPath(); o.arc((m.a.x0 + m.b.x1) / 2, (m.a.cy + m.b.cy) / 2, coreMed * 0.7, 0, Math.PI * 2); o.stroke(); o.lineWidth /= 1.6; }
       if (m.type === 'grid') { // 9 משבצות סגולות על האות
@@ -379,6 +402,7 @@ window.StamAnalyze = (function () {
   const METRICS = {
     s_spacing: { label: 'מרווחים אחידים', rules: ['r4', 'r2'], tip: f => `המרווחים בין האותיות משתנים (שונות ${Math.round(f.cvGap * 100)}%). סימנתי בצהוב ${f.gapMarks} מקומות צפופים או רחוקים מדי.` },
     s_height: { label: 'גובה אחיד', rules: ['r9', 'r60'], tip: f => `${f.lowCount} אותיות יוצאות מקו הגגות או לא מגיעות לקו המושב. הן מסומנות בכתום.` },
+    s_seats: { label: 'ישרות המושבים', rules: ['r30', 'r31'], tip: f => `המושבים סוטים מקו ישר בממוצע ${Math.round(f.seat * 100)}% מגובה האות. הקו הכחול הוא קו המושבים, ו־${f.seatMarks} מושבים שבורחים ממנו מסומנים בקו כחול מתחתם.` },
     s_lines: { label: 'שורות ישרות', rules: ['r18', 'r22'], tip: f => `הגגות סוטים מקו ישר בממוצע ${Math.round(f.roof * 100)}% מגובה השורה. הקו המקווקו מראה את הכיוון.` },
     s_linegap: { label: 'בין שיטה לשיטה', rules: ['r1'], tip: f => `הרווח בין השורות הוא ${f.lgMed.toFixed(2)} מגובה השורה (הכלל: כמלא שיטה, כלומר 1).${f.lgCv > 0.15 ? ' וגם הוא לא אחיד בין השורות.' : ''}` },
     s_weight: { label: 'משקלים אחידים', rules: ['r7', 'r8'], tip: f => `עובי הגגות משתנה בין האותיות (שונות ${Math.round(f.cvThick * 100)}%).` },
@@ -392,13 +416,13 @@ window.StamAnalyze = (function () {
   };
 
   // קודם מנסים רק את אזור הקלף; אם התוצאה לא נראית כמו מזוזה שלמה (למשל נבחר דף אחר), בודקים את כל התמונה
-  async function analyze(file) {
+  async function analyze(file, opt) {
     const q = r => r.facts.lines - r.facts.cvGap * 20;
     let a = null, err = null;
-    try { a = await analyzeOnce(file); } catch (e) { err = e; }
+    try { a = await analyzeOnce(file, opt); } catch (e) { err = e; }
     if (a && a.facts.lines >= 15 && a.facts.cvGap <= 0.6) return a;
     let b = null;
-    try { b = await analyzeOnce(file, { nocrop: true }); } catch (e) { if (!a) throw err || e; }
+    try { b = await analyzeOnce(file, { ...opt, nocrop: true }); } catch (e) { if (!a) throw err || e; }
     if (!a) return b; if (!b) return a;
     return q(b) > q(a) ? b : a;
   }

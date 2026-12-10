@@ -393,3 +393,8 @@ h1, h2, h3 { font-family: var(--font-head); font-weight: var(--head-weight); lin
 }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* כפתור ראשי: כפתור בלי סוג מקבל את הצבע הראשי (קודם הוא יצא שקוף ונראה כמו טקסט) */
+.btn:not(.btn--ghost):not(.btn--danger):not(.btn--primary) { color: var(--on-accent); background: var(--accent); box-shadow: 0 10px 24px color-mix(in srgb, var(--accent) 35%, transparent); }
+.btn:disabled { opacity: .45; cursor: default; box-shadow: none; }
+.pick .btn { white-space: normal; text-align: center; }

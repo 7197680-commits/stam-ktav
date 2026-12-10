@@ -128,7 +128,8 @@ window.StamAI = (function () {
         <textarea data-ask-text rows="2" placeholder="מה תרצה לשאול?" style="width:100%;font-size:16px;padding:10px;border-radius:12px;border:1px solid var(--line);resize:vertical;font-family:inherit" ${chat.busy ? 'disabled' : ''}></textarea>
         <div style="display:flex;gap:8px;margin-top:8px">
           <button class="btn" data-ask-send style="flex:1" ${chat.busy ? 'disabled' : ''}>${chat.busy ? 'קלוד עונה...' : 'שליחה'}</button>
-          <label class="btn btn--ghost" style="cursor:pointer">${h.icon('camera')}צילום<input type="file" accept="image/*" data-ask-img hidden></label>
+          <label class="btn btn--ghost" style="cursor:pointer" aria-label="צילום במצלמה">${h.icon('camera')}<input type="file" accept="image/*" capture="environment" data-ask-img hidden></label>
+          <label class="btn btn--ghost" style="cursor:pointer" aria-label="תמונה מהגלריה">${h.icon('file')}<input type="file" accept="image/*" data-ask-img hidden></label>
           ${chat.msgs.length ? '<button class="btn btn--ghost" data-ask-clear>שיחה חדשה</button>' : ''}
         </div>
       </section>

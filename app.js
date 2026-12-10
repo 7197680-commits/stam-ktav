@@ -542,7 +542,7 @@
         return wrap(`<select id="${id}" name="${f.id}"><option value="">בחירת ${esc(rt.item)}</option>${rows.map(x => `<option value="${esc(x.id)}" ${val === x.id ? 'selected' : ''}>${esc(titleOf(rt, x))}</option>`).join('')}</select>`);
       }
       case 'audio': return wrap(`<div class="audio-in" style="display:flex;flex-direction:column;gap:8px;align-items:flex-start">${val ? `<audio controls src="${esc(val)}" style="width:100%"></audio>` : ''}<button type="button" class="btn btn--ghost btn--sm" data-rec="${f.id}"${f.speechTo ? ` data-rec-text="${esc(f.speechTo)}"` : ''}>${icon('mic')}${val ? 'הקלטה מחדש' : 'הקלטה'}</button><small class="muted" data-rec-st></small><input type="hidden" name="${f.id}" value="${esc(val)}"></div>`, false);
-      case 'photo': return wrap(`<div class="photo-in">${val ? `<img src="${esc(val)}" alt="">` : ''}<label class="btn btn--ghost btn--sm">${icon('camera')}${val ? 'החלפה' : 'צילום או העלאה'}<input type="file" accept="image/*" capture="environment" data-photo="${f.id}" hidden></label><input type="hidden" name="${f.id}" value="${esc(val)}"></div>`, false);
+      case 'photo': return wrap(`<div class="photo-in">${val ? `<img src="${esc(val)}" alt="">` : ''}${pickPhoto(`data-photo="${f.id}"`, val ? 'צילום חדש' : 'צילום', 'btn--ghost btn--sm')}<input type="hidden" name="${f.id}" value="${esc(val)}"></div>`, false);
       default: return wrap(`<input id="${id}" name="${f.id}" type="text" value="${esc(val)}">`);
     }
   }
@@ -587,7 +587,15 @@
   const customViews = {};
   const customDetail = [];
   const customHome = [];
+  // שני כפתורים לכל צילום: מצלמה ישירות, או בחירה מהגלריה
+  function pickPhoto(attr, label, cls) {
+    cls = cls || '';
+    return `<span class="pick" style="display:flex;gap:8px;flex-wrap:wrap;width:100%">
+      <label class="btn ${cls}" style="flex:1 1 150px;cursor:pointer">${icon('camera')}${label || 'צילום'}<input type="file" accept="image/*" capture="environment" ${attr} hidden></label>
+      <label class="btn btn--ghost ${cls.replace('btn--ghost', '')}" style="flex:1 1 120px;cursor:pointer">${icon('file')}מהגלריה<input type="file" accept="image/*" ${attr} hidden></label></span>`;
+  }
   const helpers = {
+    pickPhoto,
     get rows() { return DB.rows; },
     get settings() { return DB.settings; },
     table: T, field: F, display, money, relDay, esc, icon, itemHtml,
