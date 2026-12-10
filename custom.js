@@ -11,6 +11,8 @@
     return `<div data-step-box="${key}">${card(items[i], i)}${nav}</div>`;
   };
   window.StamStepReset = key => { delete pos[key]; };
+  window.StamStepPos = key => pos[key] || 0;
+  window.StamStepSet = (key, i) => { pos[key] = i; };
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-step]'); if (!b || b.disabled) return;
     const k = b.dataset.step; pos[k] = Math.max(0, (pos[k] || 0) + Number(b.dataset.d));
@@ -364,7 +366,15 @@
 
     let body = '';
     if (st.busy) body = `<section class="card set" style="text-align:center"><b>${st.tap ? 'מניח את האות שלך על הלוח...' : 'מחפש בצילום את האות הכי מתאימה...'}</b><p class="muted" style="margin:6px 0 0">זה יכול לקחת כמה שניות.</p></section>`;
-    else if (st.result) body = resultHtml(h, 'l-' + st.result.letter, rules, AR);
+    else if (st.result) {
+      // ההערה שמוצגת קובעת איזו אות מוצגת: מעבר להערה של אות אחרת מחליף גם את התמונה
+      const notes = notesOf(h, AR);
+      const pi = window.StamStepPos('cmp'), cur = notes[Math.min(pi, notes.length - 1)];
+      // אות שנבחרה בלי הערות נשארת מוצגת, עד שלוחצים על "ההערה הבאה"
+      if (cur && cur.res !== st.result && (pi !== st.lastPos || notes.some(x => x.res === st.result))) st.result = cur.res;
+      st.lastPos = pi;
+      body = resultHtml(h, 'l-' + st.result.letter, rules, AR, notes);
+    }
     else if (st.url) body = `<section class="card set"><h3 style="margin-top:0">${AR ? 'גע באות שבה למדוד' : `גע באות ${h.esc(st.ch)} בתמונה`}</h3>
         ${st.error ? `<p style="color:var(--c-red);font-weight:700;margin:0 0 8px">${h.esc(st.error)}</p>` : ''}
         <img src="${st.url}" data-cmp-tap alt="הצילום שלך" style="width:100%;border-radius:12px;cursor:crosshair;touch-action:manipulation">
@@ -393,7 +403,19 @@
       <p class="muted" style="margin:6px 0 0;font-size:14px">${ps.length} השוואות שמורות של האות הזו.</p></section>`;
   }
 
-  function resultHtml(h, id, rules, AR) {
+  // כל ההערות מכל האותיות שנמצאו בצילום, לסירוגין: הכי חשובה של כל אות, אחר כך השנייה של כל אות, וכן הלאה
+  function notesOf(h, AR) {
+    const keys = AR ? AREA_CMP[AR.id].keys : [];
+    const per = (st.results && st.results.length ? st.results : [st.result]).map(res => {
+      const ign = ignored(h, 'l-' + res.letter);
+      return res.gaps.filter(g => !ign.has(g.label)).sort((a, b) => (keys.includes(b.key) ? 1 : 0) - (keys.includes(a.key) ? 1 : 0)).map(g => ({ g, res }));
+    });
+    const out = [];
+    for (let k = 0; per.some(l => l[k]); k++) for (const l of per) if (l[k]) out.push(l[k]);
+    return out;
+  }
+
+  function resultHtml(h, id, rules, AR, notes) {
     const r = st.result, ch = r.letter;
     const ign = ignored(h, id);
     const keys = AR ? AREA_CMP[AR.id].keys : [];
@@ -421,13 +443,18 @@
       ${AR ? `<section class="card set"><h3 style="margin-top:0">${h.esc(AR.name)}: המדידה על ה${h.esc(ch)}</h3>${areaRows || `<p class="muted" style="margin:0">באות הזו אין מדידה ישירה של התחום. כדאי לצלם אות מתוך ${AREA_CMP[AR.id].set.split('').join(' ')}.</p>`}
         <a href="#/t/areas/${h.esc(AR.id)}" style="display:inline-block;margin-top:10px;font-size:15px">ההתקדמות שלך בתחום</a></section>` : ''}
       <section class="section"><div class="section__head"><h2>הכי חשוב לתקן</h2></div>
-        ${shown.length ? window.StamStep(h, 'cmp', shown, (g, i) => `<div class="card set" style="margin:0">
-          <b style="font-size:18px">${i + 1}. ${h.esc(g.label)}</b>
+        ${notes && notes.length ? window.StamStep(h, 'cmp', notes, ({ g, res }, i) => `<div class="card set" style="margin:0">
+          <div style="display:flex;gap:10px;align-items:center;margin-bottom:8px">
+            <span style="font-size:36px;line-height:1;font-family:'Frank Ruhl Libre','David',serif;min-width:34px;text-align:center">${h.esc(res.letter)}</span>
+            <img src="${res.userImg}" data-zoom alt="ה${h.esc(res.letter)} שלך על 9 המשבצות" style="height:70px;border-radius:8px;border:1px solid var(--line);cursor:zoom-in">
+            <img src="${res.overlayImg}" data-zoom alt="ההבדל מהלוח" style="height:70px;border-radius:8px;border:1px solid var(--line);cursor:zoom-in">
+          </div>
+          <b style="font-size:18px">${h.esc(g.label)}</b>
           <p style="margin:6px 0 4px">${h.esc(g.text)}</p>
           ${g.tip ? `<p class="muted" style="margin:0 0 8px">${h.esc(g.tip)}</p>` : ''}
           <div class="list">${rulesFor(g).map(ruleLink).join('')}</div>
           ${GAP_AREA[g.key] && (!AR || GAP_AREA[g.key] !== AR.id) ? `<a href="#/t/areas/${GAP_AREA[g.key]}" style="display:inline-block;margin-top:8px;font-size:15px">ההתקדמות שלך בתחום הזה</a><br>` : ''}
-          <a class="btn btn--ghost btn--sm" href="${newFix(id, g.label, 'לא לסמן יותר')}" style="margin-top:10px">${h.icon('mic')}המערכת טועה כאן? תסביר לי</a>
+          <a class="btn btn--ghost btn--sm" href="${newFix('l-' + res.letter, g.label, 'לא לסמן יותר')}" style="margin-top:10px">${h.icon('mic')}המערכת טועה כאן? תסביר לי</a>
         </div>`) : `<div class="empty"><b>לא מצאתי פערים משמעותיים</b>האות שלך יושבת על המשבצות כמו בלוח.</div>`}
         ${hidden ? `<p class="muted" style="font-size:14px">${hidden === 1 ? 'הבדל אחד לא מוצג' : hidden + ' הבדלים לא מוצגים'}, כי סימנת שהמערכת טועה בהם.</p>` : ''}
       </section>
@@ -504,7 +531,7 @@
       return;
     }
     const pick = e.target.closest('[data-cmp-pick]');
-    if (pick && st.results) { window.StamStepReset('cmp'); st.result = st.results[Number(pick.dataset.cmpPick)]; h.render(); window.scrollTo(0, 0); return; }
+    if (pick && st.results) { st.result = st.results[Number(pick.dataset.cmpPick)]; const ns = notesOf(h, st.area ? { id: st.area } : null); const fi = ns.findIndex(n => n.res === st.result); if (fi >= 0) window.StamStepSet('cmp', fi); st.lastPos = window.StamStepPos('cmp'); h.render(); window.scrollTo(0, 0); return; }
     if (e.target.closest('[data-cmp-tapmode]')) { st.result = null; st.error = ''; h.render(); window.scrollTo(0, 0); return; }
     if (e.target.closest('[data-cmp-reset]')) { if (st.url) URL.revokeObjectURL(st.url); st = fresh(st.ch, st.area); h.render(); return; }
     if (e.target.closest('[data-cmp-save]') && st.result) {
