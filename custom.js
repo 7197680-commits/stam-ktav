@@ -185,6 +185,7 @@
       body = `<section class="card set">
           <div style="display:flex;align-items:baseline;gap:10px"><b style="font-size:48px;line-height:1;color:${color(r.total)}">${r.total}</b><span>ציון כללי מתוך 100</span></div>
           <p class="muted" style="margin:6px 0 0">זיהיתי ${r.facts.lines} שורות ובערך ${r.facts.letters} אותיות.${r.facts.pen && r.facts.pen.line != null ? ` עובי קולמוס בשורה: <b>${(Math.round(r.facts.pen.line * 10) / 10).toLocaleString('he-IL')}</b>.` : ''}</p>
+          ${r.facts.pen && r.facts.pen.line != null && window.StamPenTarget && window.StamPenTarget.get(h) != null ? `<p style="margin:4px 0 0;font-size:15px">${window.StamPenTarget.html(h, r.facts.pen.line)}</p>` : ''}
           ${KEYS.filter(k => has(r.scores[k])).map(k => bar(A.METRICS[k].label, r.scores[k])).join('')}
         </section>
         ${window.StamAI ? window.StamAI.block(h, r, 'check') : ''}

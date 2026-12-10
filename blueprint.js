@@ -379,6 +379,30 @@
           { id: 'where', label: 'איפה קונים', type: 'text' },
           { id: 'notes', label: 'מה עבד ומה לא', type: 'longtext' }
         ]
+      },
+      {
+        id: 'questions', label: 'שאלות על צילום', item: 'שאלה', gender: 'f', icon: 'search',
+        title: 'q', subtitle: 'about', date: 'when',
+        fields: [
+          { id: 'when', label: 'מתי', type: 'date', required: true },
+          { id: 'q', label: 'השאלה', type: 'text', required: true },
+          { id: 'about', label: 'על מה', type: 'text' },
+          { id: 'pen_line', label: 'עובי קולמוס בשורה', type: 'number' },
+          { id: 'pen_letter', label: 'גובה האות (ע״ק)', type: 'number' },
+          { id: 'pen_gap', label: 'הרווח בין השורות (ע״ק)', type: 'number' },
+          { id: 'pen_target', label: 'היעד שהיה אז (ע״ק בשורה)', type: 'number' },
+          { id: 's_spacing', label: 'מרווחים אחידים', type: 'number' },
+          { id: 's_height', label: 'גובה אחיד', type: 'number' },
+          { id: 's_lines', label: 'שורות ישרות', type: 'number' },
+          { id: 's_linegap', label: 'בין שיטה לשיטה', type: 'number' },
+          { id: 's_weight', label: 'משקלים אחידים', type: 'number' },
+          { id: 's_grid', label: '9 המשבצות', type: 'number' },
+          { id: 's_seats', label: 'ישרות המושבים', type: 'number' },
+          { id: 'touching', label: 'מקומות שנראים נוגעים', type: 'number' },
+          { id: 'ai', label: 'התשובה של קלוד', type: 'longtext' },
+          { id: 'photo', label: 'הצילום עם הסימונים', type: 'photo' },
+          { id: 'notes', label: 'הערות שלי', type: 'longtext' }
+        ]
       }
     ],
 

@@ -35,6 +35,42 @@
   const color = s => s >= 80 ? 'var(--c-green)' : s >= 60 ? 'var(--c-yellow)' : 'var(--c-red)';
   const verdict = s => s >= 85 ? 'טוב מאוד' : s >= 70 ? 'בסדר, יש מה לשפר' : 'כאן צריך עבודה';
   const has = v => typeof v === 'number' && !isNaN(v);
+  const iso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const r1 = v => Math.round(v * 10) / 10;
+  const num = v => v !== '' && v != null && !isNaN(Number(v));
+  const day = w => { const p = String(w || '').split('-'); return p.length === 3 ? `${+p[2]}.${+p[1]}` : ''; };
+
+  // היעד של עובי קולמוס בשורה: נשמר בהגדרות, ומוצג גם בבדיקת מזוזה
+  const PT = {
+    get(h) { const v = parseFloat(String((h.settings || {}).penTarget || '').replace(',', '.')); return v > 0 ? v : null; },
+    // "היעד שלך 6.5 · אצלך 6.9 · 0.4 מעל היעד", בירוק כשקרוב (עד 0.2), בצהוב עד 0.5, ובאדום מעבר לזה
+    html(h, line) {
+      const t = PT.get(h); if (t == null || line == null) return '';
+      const d = r1(line) - t, a = Math.abs(d);
+      const c = a <= 0.2 ? 'var(--c-green)' : a <= 0.5 ? 'var(--c-yellow)' : 'var(--c-red)';
+      const how = a < 0.05 ? 'בדיוק ביעד' : `${n1(a)} ${d > 0 ? 'מעל היעד' : 'מתחת ליעד'}${a <= 0.2 ? ', בטווח הטוב' : ''}`;
+      return `<span style="color:${c};font-weight:700">היעד שלך ${n1(t)} · אצלך ${n1(line)} · ${how}</span>`;
+    },
+    input(h, extra) {
+      const t = PT.get(h);
+      return `<label style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:15px${extra || ''}"><span>היעד שלי לעובי קולמוס בשורה:</span>
+        <input type="number" inputmode="decimal" step="0.1" min="3" max="15" data-pen-target value="${t != null ? t : ''}" placeholder="למשל 6.5" style="width:96px;font-size:16px;padding:8px;border-radius:10px;border:1px solid var(--line);font-family:inherit;direction:ltr;text-align:center"></label>`;
+    }
+  };
+  window.StamPenTarget = PT;
+
+  // קו קטן של הערכים לאורך זמן. lo ו־hi קובעים את הגובה, ו־mark הוא קו מקווקו (היעד)
+  function spark(vals, lo, hi, mark) {
+    if (vals.length < 2) return '';
+    const W = 110, H = 34, P = 4;
+    if (mark != null) { lo = Math.min(lo, mark); hi = Math.max(hi, mark); }
+    if (hi - lo < 0.5) { const m = (hi + lo) / 2; lo = m - 0.25; hi = m + 0.25; }
+    const xs = i => P + i * (W - 2 * P) / (vals.length - 1), ys = v => H - P - (v - lo) / (hi - lo) * (H - 2 * P);
+    return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="direction:ltr;flex:none" aria-hidden="true">
+      ${mark != null ? `<line x1="${P}" x2="${W - P}" y1="${ys(mark)}" y2="${ys(mark)}" stroke="var(--c-green)" stroke-dasharray="3 3"/>` : ''}
+      <polyline points="${vals.map((v, i) => xs(i) + ',' + ys(v)).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="${xs(vals.length - 1)}" cy="${ys(vals[vals.length - 1])}" r="3.5" fill="var(--accent)"/></svg>`;
+  }
 
   // מקטינים את הצילום, כדי לשמור ולשלוח מהר
   function shrink(file) {
@@ -61,6 +97,7 @@
     if (!P) return `<p style="margin:0">לא הצלחתי למדוד את עובי הקולמוס בצילום הזה. צריך כמה אותיות עם גג רחב (כמו ב׳, כ׳, ר׳), צילום מקרוב, חד וישר.</p>`;
     const big = P.line != null
       ? `<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><b style="font-size:52px;line-height:1;color:var(--accent)">${n1(P.line)}</b><span>עובי קולמוס בשורה</span></div>
+         ${PT.get(h) != null ? `<p style="margin:8px 0 0;font-size:16px">${PT.html(h, P.line)}</p>` : ''}
          <p class="muted" style="margin:6px 0 10px;font-size:15px">מקו הגגות של שורה אחת עד קו הגגות של השורה הבאה: האות עצמה, ועוד הרווח עד השורה הבאה.</p>`
       : `<p style="margin:0 0 10px">בצילום יש שורה אחת, אז אי אפשר למדוד כמה עובי קולמוס יש בשורה שלמה. צלם לפחות שתי שורות, אחת מתחת לשנייה.</p>`;
     const row = (a, b) => `<div style="display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px"><span>${a}</span><b>${b}</b></div>`;
@@ -70,7 +107,8 @@
       ${P.gap != null ? row('הרווח בין השורות', `${n1(P.gap)} ע״ק`) : ''}
       ${pairs ? `<details style="margin-top:10px"><summary style="cursor:pointer;font-size:15px"><b>לפי השורות (${P.pairs.length})</b> · מ־${n1(Math.min(...P.pairs.map(x => x.v)))} עד ${n1(Math.max(...P.pairs.map(x => x.v)))}</summary>${pairs}</details>` : ''}
       ${P.cv != null ? `<p style="margin:10px 0 0">${P.cv <= 0.3 ? 'עובי הקולמוס אחיד לאורך הכתב.' : `עובי הגגות משתנה בין האותיות (שונות ${Math.round(P.cv * 100)}%), אז המספר פחות מדויק. כדאי לשמור על אותו לחץ ואותה זווית של הקולמוס.`}</p>` : ''}
-      <p class="muted" style="margin:10px 0 0;font-size:14px">המדידה לפי עובי הגגות של ${P.n} אותיות בצילום. צילום מקרוב, חד וישר נותן מספר מדויק יותר.</p>`;
+      <p class="muted" style="margin:10px 0 0;font-size:14px">המדידה לפי עובי הגגות של ${P.n} אותיות בצילום. צילום מקרוב, חד וישר נותן מספר מדויק יותר.</p>
+      ${PT.input(h, ';margin-top:12px;padding-top:12px;border-top:1px solid var(--line)')}`;
   }
 
   function topicHtml(h, r, id) {
@@ -114,6 +152,9 @@
         <h2 style="margin:2px 0 0">${h.esc(cur.q)}</h2></section>
       ${main}
       ${window.StamAI ? window.StamAI.block(h, cur, 'q') : ''}
+      ${cur.saved
+        ? `<section class="card set" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="color:var(--c-green)">${h.icon('check')} נשמר בהתקדמות</b><a href="#/x/q" data-q-progress style="margin-inline-start:auto">לראות את ההתקדמות</a></section>`
+        : `<button class="btn" data-q-save style="width:100%;margin:0 0 14px">${h.icon('check')}שמירה להתקדמות</button>`}
       ${rl.length ? `<section class="section"><div class="section__head"><h2>מה כתוב בחומרים</h2></div><div class="list">${rl.map(x => `<a class="item" href="#/t/rules/${h.esc(x.id)}"><span class="item__main"><b>${h.esc(x.title)}</b><small>${h.esc(x.text || '')}</small></span></a>`).join('')}</div></section>` : ''}
       <section class="card set"><h3 style="margin-top:0">הצילום עם הסימונים</h3>
         <img src="${r.image}" data-zoom alt="הצילום עם סימונים" style="width:100%;border-radius:12px;cursor:zoom-in">
@@ -123,6 +164,73 @@
         <textarea data-q-text rows="2" placeholder="או כתוב שאלה משלך" style="width:100%;font-size:16px;padding:10px;border-radius:12px;border:1px solid var(--line);font-family:inherit"></textarea>
         <button class="btn" data-q-again style="width:100%;margin-top:8px">${h.icon('search')}לשאול</button></section>
       <button class="btn btn--ghost" data-q-reset style="width:100%">צילום אחר</button>`;
+  }
+
+  // מה נשמר בכל נושא: לפי השדה "על מה", שמכיל את שמות הנושאים
+  const savedRows = h => [...(h.rows.questions || [])].filter(x => !x._sample)
+    .sort((a, b) => String(a.when).localeCompare(String(b.when)) || String(a.created_at || '').localeCompare(String(b.created_at || '')));
+
+  function progressHtml(h) {
+    const rows = savedRows(h);
+    const T = PT.get(h);
+    const penRows = rows.filter(x => num(x.pen_line));
+    let pen = '';
+    if (penRows.length) {
+      const v = penRows.map(x => Number(x.pen_line));
+      const first = v[0], last = v[v.length - 1];
+      const ch = r1(last - first);
+      const toward = T != null && penRows.length > 1 ? (Math.abs(last - T) < Math.abs(first - T) ? 'מתקרב ליעד' : Math.abs(last - T) > Math.abs(first - T) ? 'מתרחק מהיעד' : 'באותו מרחק מהיעד') : '';
+      pen = `<div style="padding:10px 0;border-bottom:1px solid var(--line)">
+          <div style="display:flex;align-items:center;gap:10px;justify-content:space-between"><span><b>עובי קולמוס בשורה</b><br>
+            <span class="muted" style="font-size:15px">${penRows.length > 1 ? `בפעם הראשונה ${n1(first)} · עכשיו ${n1(last)}${ch ? ` (<span dir="ltr">${ch > 0 ? '+' : '−'}${n1(Math.abs(ch))}</span>)` : ' (בלי שינוי)'}${toward ? ` · ${toward}` : ''}` : `נמדד פעם אחת: ${n1(last)}`}</span></span>
+            ${spark(v, Math.min(...v), Math.max(...v), T)}</div>
+          ${T != null ? `<p style="margin:6px 0 0;font-size:15px">${PT.html(h, last)}</p>` : ''}
+          <details style="margin-top:6px"><summary style="cursor:pointer;font-size:15px">כל המדידות (${penRows.length})</summary>
+            ${[...penRows].reverse().map(x => `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:15px"><span>${day(x.when)}${num(x.pen_target) ? ` <span class="muted">(יעד ${n1(Number(x.pen_target))})</span>` : ''}</span><b>${n1(Number(x.pen_line))}</b></div>`).join('')}</details>
+        </div>`;
+    }
+    // שאר הנושאים: הציון לאורך זמן, מהשאלות ששמרת על הנושא
+    const others = TOPICS.filter(t => t.keys).map(t => {
+      const tr = rows.filter(x => String(x.about || '').split(', ').includes(t.label));
+      const k = t.keys.find(k => tr.some(x => num(x[k])));
+      if (!k) return '';
+      const v = tr.filter(x => num(x[k])).map(x => Number(x[k]));
+      const first = v[0], last = v[v.length - 1];
+      return `<div style="display:flex;align-items:center;gap:10px;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)">
+          <span><b>${h.esc(t.label)}</b><br><span class="muted" style="font-size:15px">${v.length > 1 ? `ציון ${first} ← ${last}` : `ציון ${last}`} · ${v.length} ${v.length === 1 ? 'מדידה' : 'מדידות'}</span></span>
+          ${v.length > 1 ? spark(v, 0, 100) : `<b style="color:${color(last)}">${last}</b>`}</div>`;
+    }).join('');
+    if (!pen && !others) return `<section class="card set"><h3 style="margin-top:0">ההתקדמות שלך</h3>
+        <p class="muted" style="margin:0 0 10px;font-size:15px">אחרי כל תשובה יש כפתור "שמירה להתקדמות". כאן תראה איך כל נושא משתנה עם הזמן.</p>${PT.input(h)}</section>`;
+    return `<section class="card set" id="q-progress"><h3 style="margin-top:0">ההתקדמות שלך</h3>
+        ${pen}${others}
+        ${penRows.length ? '' : PT.input(h, ';margin-top:10px')}
+        <a href="#/t/questions" style="display:inline-block;margin-top:10px;font-size:15px">כל השאלות ששמרתי (${rows.length})</a></section>`;
+  }
+
+  async function saveQ(h) {
+    const r = qs.res, cur = qs.cur;
+    if (!r || !cur || cur.saved || cur.saving) return;
+    const ids = cur.topics;
+    const keys = new Set();
+    for (const id of ids) (BY[id].keys || []).forEach(k => keys.add(k));
+    if (!ids.length) Object.keys(A.METRICS).filter(k => has(r.scores[k])).sort((a, b) => r.scores[a] - r.scores[b]).slice(0, 3).forEach(k => keys.add(k));
+    const row = { when: iso(), q: cur.q, about: ids.map(id => BY[id].label).join(', ') || 'שאלה כללית', photo: r.image, ai: cur.ai && cur.ai.text ? cur.ai.text : '' };
+    for (const k of keys) if (has(r.scores[k])) row[k] = r.scores[k];
+    if (ids.includes('touch')) row.touching = r.facts.touching || 0;
+    const P = r.facts.pen;
+    if (ids.includes('pen') && P) {
+      if (P.line != null) row.pen_line = r1(P.line);
+      if (P.letter != null) row.pen_letter = r1(P.letter);
+      if (P.gap != null) row.pen_gap = r1(P.gap);
+      if (PT.get(h) != null) row.pen_target = PT.get(h);
+    }
+    cur.saving = true;
+    try {
+      const saved = await h.save('questions', row);
+      cur.saved = saved.id; h.render(); h.toast('נשמר בהתקדמות');
+    } catch (err) { h.toast(err.message || 'השמירה נכשלה'); }
+    cur.saving = false;
   }
 
   LazyApp.view('q', (params, h) => {
@@ -143,7 +251,8 @@
           <p class="muted" style="margin:0 0 10px;font-size:15px">מלמעלה וישר, מקרוב ובאור טוב. לעובי קולמוס בשורה צריך לפחות שתי שורות בצילום.</p>
           ${qs.err ? `<p style="color:var(--c-red);margin:0 0 10px"><b>${h.esc(qs.err)}</b></p>` : ''}
           ${h.pickPhoto('data-q-file', 'צילום במצלמה')}
-        </section>`;
+        </section>
+        ${progressHtml(h)}`;
     }
     return `${h.top('שאלה על צילום', 'מצלמים, שואלים, ומקבלים תשובה על מה ששאלת')}
       ${body}
@@ -168,9 +277,21 @@
     const a = e.target.closest('[data-q-ask]');
     if (a) { ask(a.dataset.qAsk); return; }
     if (e.target.closest('[data-q-again]')) { const t = document.querySelector('[data-q-text]'); if (t && t.value.trim()) ask(t.value); else h.toast('כתוב שאלה, או בחר נושא'); return; }
+    if (e.target.closest('[data-q-save]')) { saveQ(h); return; }
+    if (e.target.closest('[data-q-progress]')) { e.preventDefault(); qs = { q: '', photo: null, busy: false, err: '', res: null, cur: null }; h.render(); setTimeout(() => { const el = document.getElementById('q-progress'); if (el) el.scrollIntoView({ block: 'start' }); }, 30); return; }
     if (e.target.closest('[data-q-reset]')) { qs = { q: qs.cur ? qs.cur.q : '', photo: null, busy: false, err: '', res: null, cur: null }; h.render(); }
   });
   document.addEventListener('change', async e => {
+    const pt = e.target.closest('[data-pen-target]');
+    if (pt) {
+      const h = LazyApp.helpers;
+      const raw = String(pt.value || '').trim().replace(',', '.');
+      const v = raw === '' ? '' : r1(parseFloat(raw));
+      if (v !== '' && !(v >= 3 && v <= 15)) { h.toast('היעד צריך להיות מספר בין 3 ל־15, למשל 6.5'); return; }
+      try { await h.saveSettings({ penTarget: v === '' ? '' : String(v) }); h.toast(v === '' ? 'היעד נמחק' : `היעד נשמר: ${n1(v)}`); h.render(); }
+      catch (err) { h.toast(err.message || 'השמירה נכשלה'); }
+      return;
+    }
     const inp = e.target.closest('[data-q-file]');
     if (!inp || !inp.files[0]) return;
     const h = LazyApp.helpers;
@@ -194,12 +315,19 @@
     const sc = Object.keys(A.METRICS).filter(k => has(r.scores[k])).map(k => `${A.METRICS[k].label}: ${r.scores[k]}`).join(', ');
     const P = r.facts.pen;
     const pen = P ? `עובי קולמוס (לפי עובי הגגות): ${P.line != null ? `בשורה (מקו גגות לקו גגות) ${n1(P.line)} ע״ק, ` : ''}גובה האות ${n1(P.letter)} ע״ק${P.gap != null ? `, הרווח בין השורות ${n1(P.gap)} ע״ק` : ''}.` : '';
+    const T = PT.get(h);
+    const goal = T != null ? ` היעד שהסופר הציב לעצמו: ${n1(T)} עובי קולמוס בשורה${P && P.line != null ? ` (נמדד ${n1(P.line)}, הפרש ${n1(Math.abs(r1(P.line) - T))} ${r1(P.line) > T ? 'מעל היעד' : 'מתחת ליעד'})` : ''}. אם השאלה על עובי הקולמוס, התייחס ליעד ואמור מה לשנות כדי להגיע אליו.` : '';
     return { target: cur, images: [qs.photo || r.image],
+      done: text => { if (cur.saved && text) { const row = (h.rows.questions || []).find(x => x.id === cur.saved); if (row) h.save('questions', { ...row, ai: text }).catch(() => {}); } },
       prompt: `הסופר צילם את הכתב שלו ושואל: "${cur.q}"
-המדידות של האפליקציה בצילום (ציונים מתוך 100): ${sc}. זוהו ${r.facts.lines} שורות ובערך ${r.facts.letters} אותיות.${r.facts.touching ? ` יש ${r.facts.touching} מקומות שנראים נוגעים.` : ''} ${pen}
+המדידות של האפליקציה בצילום (ציונים מתוך 100): ${sc}. זוהו ${r.facts.lines} שורות ובערך ${r.facts.letters} אותיות.${r.facts.touching ? ` יש ${r.facts.touching} מקומות שנראים נוגעים.` : ''} ${pen}${goal}
 עובי קולמוס (ע״ק) הוא רוחב הקו העבה של הקולמוס. "כמה עובי קולמוס בשורה" פירושו כמה פעמים העובי הזה נכנס בגובה השורה, למשל 6 או 6.2 או 7.
 תסתכל בעצמך על הצילום וענה בדיוק על השאלה: מה אתה רואה, מה טוב, ומה לתקן ואיך. עד 150 מילים. אם המדידה נראית לך לא נכונה לפי הצילום, אמור את זה.` };
   });
+
+  // היעד גם בהגדרות האפליקציה
+  if (LazyApp.settings) LazyApp.settings(h => `<section class="card set"><h3>עובי קולמוס</h3>${PT.input(h)}
+    <p class="muted" style="margin:8px 0 0;font-size:14px">היעד מופיע בתשובה על עובי הקולמוס ובבדיקת מזוזה. בירוק כשאתה עד 0.2 מהיעד.</p></section>`);
 
   // כרטיס בדף הבית
   const homeCard = () => LazyApp.home(h => `<a class="card set" href="#/x/q" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit">

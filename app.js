@@ -560,6 +560,7 @@
         <div class="themes">${Object.entries(THEMES).map(([k, v]) => `<button class="theme-card ${k === theme ? 'on' : ''}" data-theme-pick="${k}"><span class="swatches">${v.sw.map(c => `<i style="background:${c}"></i>`).join('')}</span><b>${v.label}</b></button>`).join('')}</div>
         <div class="f"><label for="s-accent">צבע הדגשה</label><div style="display:flex;gap:10px;align-items:center"><input id="s-accent" type="color" data-accent value="${esc(accent.startsWith('#') ? accent : '#2563EB')}" style="width:64px;padding:4px"><button class="btn btn--ghost btn--sm" data-accent-reset>חזרה לברירת המחדל</button></div></div>
       </section>
+      ${customSettings.map(fn => fn(helpers)).join('')}
       <section class="card set"><h3>ייצוא לאקסל</h3>
         <div class="btn-row" style="margin:0;flex-wrap:wrap">${BP.tables.map(t => `<button class="btn btn--ghost btn--sm" data-export="${t.id}">${icon('download')}${esc(t.label)}</button>`).join('')}</div>
       </section>
@@ -587,6 +588,7 @@
   const customViews = {};
   const customDetail = [];
   const customHome = [];
+  const customSettings = [];
   // שני כפתורים לכל צילום: מצלמה ישירות, או בחירה מהגלריה
   function pickPhoto(attr, label, cls) {
     cls = cls || '';
@@ -601,6 +603,7 @@
     table: T, field: F, display, money, relDay, esc, icon, itemHtml,
     top: (title, sub, back) => topHtml(title, sub, back),
     save: (tableId, row) => api.save(tableId, row),
+    saveSettings: patch => api.saveSettings(patch),
     remove: (tableId, id) => api.remove(tableId, id),
     toast: (text, undo) => toast(text, undo),
     render: () => render()
@@ -608,6 +611,7 @@
   window.LazyApp = {
     home(fn) { customHome.push(fn); if (!location.hash || location.hash === '#/' ) { if (DB.rows && Object.keys(DB.rows).length) render(); } },
     detail(fn) { customDetail.push(fn); if (location.hash.startsWith('#/t/') && DB.rows && Object.keys(DB.rows).length) render(); },
+    settings(fn) { customSettings.push(fn); },
     view(name, fn) { customViews[name] = fn; if (location.hash.startsWith('#/x/' + name) && DB.rows && Object.keys(DB.rows).length) render(); },
     helpers
   };
