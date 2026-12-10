@@ -447,7 +447,11 @@ window.StamAnalyze = (function () {
   async function analyze(file, opt) {
     const q = r => r.facts.lines - r.facts.cvGap * 20;
     let a = null, err = null;
-    try { a = await analyzeOnce(file, opt); } catch (e) { err = e; }
+    // צילום שחתכו באפליקציה: כבר אין בו רקע, אז לא מחפשים בו את הקלף (החיפוש מתבלבל בלי רקע)
+    if (file && /-crop\.jpg$/.test(file.name || '')) {
+      try { return await analyzeOnce(file, { ...opt, nocrop: true }); } catch (e) { err = e; }
+    }
+    try { a = await analyzeOnce(file, opt); } catch (e) { err = err || e; }
     if (a && a.facts.lines >= 15 && a.facts.cvGap <= 0.6) return a;
     let b = null;
     try { b = await analyzeOnce(file, { ...opt, nocrop: true }); } catch (e) { if (!a) throw err || e; }
