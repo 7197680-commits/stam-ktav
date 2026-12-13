@@ -89,7 +89,7 @@
       <p class="muted" style="margin:4px 0 0">בצילום הזה אין מספיק כתב כדי למדוד את זה. צלם עוד שורות, מקרוב ובאור טוב.</p></div>`;
     return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b>${h.esc(title || M.label)}</b><b style="color:${color(s)}">${verdict(s)} · ${s}</b></div>
-      <p style="margin:4px 0 8px">${h.esc(M.tip(r.facts))}</p>${r.images && r.images[k] ? `<img src="${r.images && r.images[k]}" data-zoom alt="הצילום, עם סימון רק של האותיות שההערה הזו מדברת עליהן" style="width:100%;border-radius:12px;border:1px solid var(--line);margin:0 0 6px;cursor:zoom-in"><p class="muted" style="font-size:14px;margin:0 0 10px">${h.icon('search')} סימנתי רק את האותיות של ההערה הזו. לחיצה מגדילה.</p>` : ''}</div>`;
+      <p style="margin:4px 0 8px">${h.esc(M.tip(r.facts))}</p>${window.StamMarks(h, r, k)}</div>`;
   }
 
   function penHtml(h, r) {
@@ -118,9 +118,18 @@
       ? `<p style="margin:0">מצאתי ${r.facts.touching} מקומות שנראים כמו אותיות נוגעות. הם מסומנים באדום בתמונה למטה. זו מדידה מהצילום בלבד, אז כדאי להראות למגיה או לרב.</p>`
       : `<p style="margin:0">לא מצאתי אותיות שנראות נוגעות בצילום הזה.</p>`;
     let extra = '';
+    // בין שיטה לשיטה: היחס 1:3 בין החלל שבתוך האות לרווח שבין השורות, על כל אות
+    if (id === 'linegap' && r.facts.ratio) {
+      const f = r.facts, v = Math.round(f.ratio * 10) / 10, ok = v >= 2.8 && v <= 3.8;
+      extra = `<div style="padding:12px 0;border-bottom:1px solid var(--line)"><b>החלל מול הרווח שבין השורות (1:3)</b>
+        <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-top:6px"><b style="font-size:46px;line-height:1;color:${ok ? 'var(--c-green)' : 'var(--c-yellow)'}">${v.toFixed(1)}</b><span>פעמים נכנס החלל של האות ברווח שמתחתיה. צריך 3.</span></div>
+        <p style="margin:8px 0 0">${v < 2.8 ? 'הרווח בין השורות צפוף מעט ביחס לחלל שבתוך האותיות (קרוב ל־1:2 נותן כתב "בהתפזרות").' : v > 3.8 ? 'הרווח בין השורות גדול ביחס לחלל שבתוך האותיות (קרוב ל־1:4 נותן כתב "נמלים").' : 'היחס טוב, קרוב ל־1:3.'}
+          מדדתי ${f.ratioN} אותיות: ${f.ratioLow || 0} מתחת ל־2.8${f.ratioHigh ? `, ${f.ratioHigh} מעל 3.8` : ''}.</p></div>`;
+    }
     if (id === 'roof' && r.facts.gridRoof) extra = `<div style="padding:10px 0;border-bottom:1px solid var(--line)"><b>עובי הגג</b><p style="margin:4px 0 0">באותיות הרחבות הגג בעובי ${n1(r.facts.gridRoof)} ע״ק. בלוח הגג בעובי 1 ע״ק.</p></div>`;
     const titles = id === 'roof' ? { s_lines: 'קו הגגות ישר?', s_height: 'כל הגגות נוגעים בקו?', s_weight: 'עובי הגגות אחיד?' } : {};
-    return t.keys.map(k => metricHtml(h, r, k, titles[k])).join('') + extra;
+    const ms = t.keys.map(k => metricHtml(h, r, k, titles[k])).join('');
+    return id === 'linegap' ? extra + ms : ms + extra;
   }
 
   // הכללים מהחומרים שקשורים לשאלה
@@ -300,7 +309,7 @@
     await new Promise(r => setTimeout(r, 30));
     try {
       qs.photo = await shrink(file);
-      qs.res = await A.analyze(file, { single: true });
+      qs.res = await A.analyze(file, { single: true, allImages: true });
       qs.busy = false;
       ask(qs.q);
     } catch (err) {

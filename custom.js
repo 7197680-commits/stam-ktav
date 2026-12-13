@@ -1,3 +1,149 @@
+
+
+// תמונה עם סימונים להערה אחת: הצילום (לחיצה על אות מסומנת מגדילה אותה), ומתחתיו כל אות מסומנת לבד עם המספר או הסיבה שלה
+
+window.StamMarks = (h, r, k) => {
+
+  const img = r && r.images && r.images[k]; if (!img) return '';
+
+  const cs = (r.crops && r.crops[k]) || [];
+
+  const id = 'mk' + Math.random().toString(36).slice(2, 8);
+
+  return `<div class="mk-wrap"><img src="${img}" data-zoom alt="הצילום, עם סימון רק של האותיות שההערה הזו מדברת עליהן" style="width:100%;border-radius:12px;border:1px solid var(--line);margin:0 0 6px;cursor:zoom-in;display:block">
+
+      ${cs.map((c, i) => `<button type="button" data-mk="${id}-${i}" aria-label="הגדלת האות המסומנת ${i + 1}" style="left:${(c.spot[0] * 100).toFixed(2)}%;top:${(c.spot[1] * 100).toFixed(2)}%;width:max(22px,${(c.spot[2] * 100).toFixed(2)}%);height:max(22px,${(c.spot[3] * 100).toFixed(2)}%)"></button>`).join('')}</div>
+
+    ${cs.length ? `<p class="muted" style="font-size:14px;margin:4px 0 6px">${h.icon('search')} האותיות המסומנות, אחת אחת. לחיצה על אות מגדילה אותה.</p>
+
+    <div class="marks-strip">${cs.map((c, i) => `<figure style="--mc:${c.col}"><img id="${id}-${i}" src="${c.src}" data-zoom alt="אות מסומנת: ${h.esc(c.label)}"><figcaption>${h.esc(c.label)}</figcaption></figure>`).join('')}</div>`
+
+    : `<p class="muted" style="font-size:14px;margin:0 0 10px">${h.icon('search')} סימנתי רק את האותיות של ההערה הזו. לחיצה מגדילה.</p>`}`;
+
+};
+
+document.addEventListener('click', e => {
+
+  const b = e.target.closest('[data-mk]'); if (!b) return;
+
+  e.preventDefault(); e.stopPropagation();
+
+  const t = document.getElementById(b.dataset.mk); if (t) t.click();
+
+}, true);
+
+
+
+
+
+// שלושת המדדים החלשים מול יענקי שוורץ, במספרים. המספרים של יענקי נמדדו בשמונה צילומים שלו (החציון)
+
+window.STAM_YANKI = {
+
+  s_spacing: [{ k: 'cvGap', y: 0.425, l: 'שונות הרווחים בין האותיות', f: v => Math.round(v * 100) + '%' }],
+
+  s_height: [{ k: 'lowFrac', y: 0.009, l: 'אותיות שהגג שלהן נמוך מהקו', f: v => Math.round(v * 100) + '%' }],
+
+  s_lines: [{ k: 'roof', y: 0.022, l: 'סטייה מקו הגגות (מגובה השורה)', f: v => Math.round(v * 1000) / 10 + '%' }],
+
+  s_linegap: [{ k: 'ratio', y: 2.995, l: 'כמה פעמים החלל נכנס ברווח שבין השורות', f: v => (Math.round(v * 10) / 10).toFixed(1) }, { k: 'lgMed', y: 1.002, l: 'הרווח בין השורות מול גובה השורה', f: v => (Math.round(v * 100) / 100).toFixed(2) }],
+
+  s_weight: [{ k: 'cvThick', y: 0.154, l: 'שונות עובי הגגות', f: v => Math.round(v * 100) + '%' }],
+
+  s_seats: [{ k: 'seat', y: 0.047, l: 'סטייה מקו המושבים (מגובה השורה)', f: v => Math.round(v * 1000) / 10 + '%' }],
+
+  s_grid: [{ k: 'gridW', y: 3.063, l: 'רוחב האותיות הרחבות (ע״ק)', f: v => (Math.round(v * 10) / 10).toFixed(1) }, { k: 'gridGap', y: 1.111, l: 'החלל בתוך האות (ע״ק)', f: v => (Math.round(v * 10) / 10).toFixed(1) }, { k: 'gridRoof', y: 1.033, l: 'עובי הגג (ע״ק)', f: v => (Math.round(v * 10) / 10).toFixed(1) }]
+
+};
+
+window.StamVsYanki = (h, r, labels) => {
+
+  const Y = window.STAM_YANKI, f = r.facts || {};
+
+  const weak = Object.entries(r.scores || {}).filter(([k, v]) => v != null && v < 100 && Y[k]).sort((a, b) => a[1] - b[1]).slice(0, 3);
+
+  if (!weak.length) return '';
+
+  const rows = weak.map(([k, v]) => {
+
+    const ms = Y[k].filter(m => typeof f[m.k] === 'number');
+
+    const m = ms.sort((a, b) => Math.abs(f[b.k] / b.y - 1) - Math.abs(f[a.k] / a.y - 1))[0];
+
+    return `<div class="vs__row"><div><b>${h.esc(labels[k] || k)}</b>${m ? `<small>${h.esc(m.l)}</small>` : ''}</div>
+
+      <div class="vs__num" style="color:${v >= 80 ? 'var(--c-green)' : v >= 60 ? 'var(--c-yellow)' : 'var(--c-red)'}">${m ? m.f(f[m.k]) : v}<span>אצלך</span></div>
+
+      <div class="vs__num" style="color:var(--accent)">${m ? m.f(m.y) : 100}<span>יענקי</span></div></div>`;
+
+  }).join('');
+
+  return `<section class="card set"><h2 style="margin:0 0 4px">מול יענקי שוורץ</h2>
+
+    <p class="muted" style="margin:0 0 12px;font-size:15px">שלושת המדדים החלשים שלך בצילום הזה, ומה נמדד אצל יענקי באותו מדד. יענקי מקבל 100 בכולם.</p>
+
+    <div class="vs">${rows}</div></section>`;
+
+};
+
+
+
+
+
+// האות שלך מול אותה אות של יענקי שוורץ, אחת ליד השנייה, על אותן 9 משבצות.
+
+// האותיות של יענקי נלקחות מצילום האלף־בית שלו (yanki-alefbet.jpg), פעם אחת לכל אות
+
+(function () {
+
+  const cache = {}, busy = {};
+
+  const SKIP = 'ןף'; // בצילום האלף־בית שלו הן לא מזוהות טוב
+
+  async function load(ch) {
+
+    if (cache[ch] !== undefined || busy[ch]) return;
+
+    busy[ch] = true;
+
+    try {
+
+      const b = await (await fetch('yanki-alefbet.jpg')).blob();
+
+      const r = await window.StamCompare.autoCompare(new File([b], 'yanki.jpg', { type: 'image/jpeg' }), [ch]);
+
+      cache[ch] = r.results[0] ? r.results[0].userImg : null;
+
+    } catch (e) { cache[ch] = null; }
+
+    busy[ch] = false; LazyApp.helpers.render();
+
+  }
+
+  window.StamYankiSide = (h, r) => {
+
+    const ch = r && r.letter; if (!ch || SKIP.includes(ch) || !window.StamCompare) return '';
+
+    if (cache[ch] === undefined) { setTimeout(() => load(ch), 50); }
+
+    const y = cache[ch];
+
+    if (y === null) return '';
+
+    const fig = (src, cap) => `<figure style="margin:0;flex:1;display:grid;gap:4px;justify-items:center">${src ? `<img src="${src}" data-zoom alt="${h.esc(cap)}" style="width:100%;max-width:200px;border-radius:12px;border:1px solid var(--line);cursor:zoom-in;background:#fff">` : `<div style="width:100%;max-width:200px;aspect-ratio:3/4;border-radius:12px;background:var(--surface-2);display:grid;place-items:center;color:var(--muted);font-size:14px">מכין...</div>`}<figcaption style="font-weight:700">${h.esc(cap)}</figcaption></figure>`;
+
+    return `<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)"><b>שלך מול יענקי שוורץ</b>
+
+      <p class="muted" style="margin:2px 0 10px;font-size:14px">אותה אות, על אותן 9 משבצות. כך רואים מה שונה בצורה.</p>
+
+      <div style="display:flex;gap:12px">${fig(r.userImg, `ה${ch}׳ שלך`)}${fig(y, `ה${ch}׳ של יענקי`)}</div></div>`;
+
+  };
+
+})();
+
+
+
 // הערות אחת אחרי השנייה: כרטיס אחד, עם "ההערה הבאה" ו"הקודמת"
 (function () {
   const pos = {};
@@ -189,13 +335,13 @@
           ${KEYS.filter(k => has(r.scores[k])).map(k => bar(A.METRICS[k].label, r.scores[k])).join('')}
         </section>
         ${window.StamAI ? window.StamAI.block(h, r, 'check') : ''}
-        ${r.facts.touching ? `<section class="card set" style="border:2px solid var(--c-red)"><b>${r.facts.touching} מקומות שנראים כמו אותיות נוגעות</b><p style="margin:6px 0 0">מסומנים באדום על התמונה. זו מדידה של צילום ולא בדיקת כשרות. כדאי להראות למגיה.</p>${r.images && r.images.touching ? `<img src="${r.images.touching}" data-zoom alt="המקומות שנראים נוגעים, מסומנים" style="width:100%;border-radius:12px;border:1px solid var(--line);margin-top:10px;cursor:zoom-in">` : ''}</section>` : ''}
+        ${r.facts.touching ? `<section class="card set" style="border:2px solid var(--c-red)"><b>${r.facts.touching} מקומות שנראים כמו אותיות נוגעות</b><p style="margin:6px 0 0">מסומנים באדום על התמונה. זו מדידה של צילום ולא בדיקת כשרות. כדאי להראות למגיה.</p><div style="margin-top:10px">${window.StamMarks(h, r, 'touching')}</div></section>` : ''}
         <section class="section"><div class="section__head"><h2>${DA ? 'מה לתקן בתרגיל' : 'הכי חשוב לשפר'}</h2></div>
           ${imp.length ? window.StamStep(h, 'check', imp, (x, i) => `<div class="card set" style="margin:0">
             <b style="font-size:18px">${i + 1}. ${x.label} <span style="color:${color(x.s)}">(${x.s})</span></b>
             <a href="#/t/areas/a-${({ s_spacing: 'spacing', s_height: 'height', s_lines: 'lines', s_linegap: 'linegap', s_weight: 'weight', s_grid: 'shape', s_seats: 'seats' })[x.k]}" style="font-size:15px;display:inline-block;margin-top:4px">ההתקדמות שלך בתחום הזה</a>
             <p style="margin:6px 0 10px">${h.esc(x.tip)}</p>
-            ${r.images && r.images[x.k] ? `<img src="${r.images && r.images[x.k]}" data-zoom alt="הצילום, עם סימון רק של האותיות שההערה הזו מדברת עליהן" style="width:100%;border-radius:12px;border:1px solid var(--line);margin:0 0 6px;cursor:zoom-in"><p class="muted" style="font-size:14px;margin:0 0 10px">${h.icon('search')} סימנתי רק את האותיות של ההערה הזו. לחיצה מגדילה.</p>` : ''}
+            ${window.StamMarks(h, r, x.k)}
             <div class="list">${x.rules.map(rr => `<a class="item" href="#/t/rules/${h.esc(rr.id)}"><span class="item__main"><b>${h.esc(rr.title)}</b><small>${h.esc(rr.text || '')}</small></span></a>`).join('')}</div>
           </div>`) : `<div class="empty"><b>הכל נראה אחיד</b>בכל המדדים יצא ציון 90 ומעלה.</div>`}
         </section>
@@ -208,6 +354,8 @@
               ${c.gaps && c.gaps[0] ? `<p style="margin:8px 0 0"><b>הכי חשוב לתקן: </b>${h.esc(c.gaps[0].text)}</p>` : ''}
               <a href="#/x/compare?letter=${encodeURIComponent(c.letter)}" style="display:inline-block;margin-top:6px;font-size:15px">לתרגל את ה${h.esc(c.letter)}׳ מול הלוח</a>
             </div>`).join('')}</section>` : ''}
+        ${window.StamVsYanki(h, r, Object.fromEntries(Object.entries(A.METRICS).map(([k, m]) => [k, m.label])))}
+
         <section class="card set"><h3 style="margin-top:0">הצילום עם הסימונים</h3>
           <img src="${r.image}" data-zoom alt="הצילום עם סימונים" style="width:100%;border-radius:12px;cursor:zoom-in">
           <p class="muted" style="font-size:14px;margin:6px 0 0">לחיצה על התמונה פותחת אותה בגדול, ואפשר להגדיל באצבעות.</p>
@@ -439,6 +587,10 @@
         <div style="display:flex;align-items:baseline;gap:10px"><b style="font-size:48px;line-height:1;color:${color(r.match)}">${r.match}%</b><span>התאמה ל${h.esc(ch)} שבלוח</span></div>
         <img src="${r.summaryImg}" data-zoom alt="התוצאה: הצילום, הלוח, האות שלך וההבדל" style="width:100%;border-radius:12px;border:1px solid var(--line);margin-top:12px;cursor:zoom-in">
         <p class="muted" style="font-size:14px;margin:6px 0 0">${h.icon('search')} לחיצה על התמונה פותחת אותה בגדול. אפשר להגדיל באצבעות, ולשמור אותה בטלפון.</p>
+        ${!st.tap && st.crowd > 45 ? `<div style="margin-top:12px;padding:12px 14px;border-radius:14px;background:color-mix(in srgb, var(--c-yellow) 14%, transparent)"><b>לתוצאה מדויקת יותר: צילום מקרוב</b>
+          <p style="margin:4px 0 8px;font-size:15px">בצילום יש מזוזה או דף שלם (${st.crowd} אותיות), אז כל אות קטנה בתמונה. צלם את ה${h.esc(ch)}׳ מקרוב, שתמלא חלק גדול מהמסך, באור טוב.</p>
+          <label class="btn btn--sm" style="cursor:pointer">${h.icon('camera')}צילום ה${h.esc(ch)}׳ מקרוב<input type="file" accept="image/*" capture="environment" data-cmp-file hidden></label></div>` : ''}
+        ${window.StamYankiSide ? window.StamYankiSide(h, r) : ''}
         ${others.length ? `<p style="margin:12px 0 6px;font-size:15px"><b>${AR ? 'עוד אותיות שמצאתי בצילום' : `עוד ${h.esc(ch)} שמצאתי בצילום`}:</b> <span class="muted">לחיצה מחליפה</span></p><div style="display:flex;flex-wrap:wrap;gap:8px">${others.map(o => `<button class="chip-btn" data-cmp-pick="${st.results.indexOf(o)}"><span style="font-size:20px;font-family:'Frank Ruhl Libre','David',serif">${h.esc(o.letter)}</span><em>${o.match}%</em></button>`).join('')}</div>` : ''}
         <button class="btn btn--ghost btn--sm" data-cmp-tapmode style="margin-top:12px">לא האות שרציתי? גע בה בתמונה</button>
       </section>
@@ -511,7 +663,7 @@
         st.result = best; st.results = null; st.tap = true;
       } else {
         const a = await C.autoCompare(st.file, setOf());
-        st.results = a.results; st.result = a.results[0]; st.tap = false;
+        st.results = a.results; st.result = a.results[0]; st.tap = false; st.crowd = a.crowd;
       }
     } catch (err) { st.error = err.message || 'ההשוואה נכשלה'; st.result = null; }
     st.busy = false; h.render();
@@ -715,29 +867,103 @@
   const actLabel = id => ({ check: 'בדיקת מזוזה', cmp: 'צילום ובדיקה' })[(AREAS[id] || {}).src] || 'רישום תרגול';
   const weakestArea = h => (h.rows.areas || []).map(a => ({ a, pts: series(h, a.id) })).filter(x => x.pts.length).sort((x, y) => x.pts[x.pts.length - 1].v - y.pts[y.pts.length - 1].v)[0];
 
-  // דף הבית: הצעד הבא, רצף ימי תרגול, ומתי הייתה בדיקת המזוזה האחרונה
+  // דף הבית בעיצוב לוח בקרה: כרזת פתיחה עם הצעד הבא, כרטיסי התחומים עם פס התקדמות,
+  // ההתקדמות לאורך זמן, לוח חודשי של ימי תרגול, והמשימות הבאות
+  let calOff = 0, actRange = 'month';
+  document.addEventListener('click', e => {
+    const c = e.target.closest('[data-cal]'); if (c) { calOff += Number(c.dataset.cal); LazyApp.helpers.render(); return; }
+    const a = e.target.closest('[data-act]'); if (a) { actRange = a.dataset.act; LazyApp.helpers.render(); }
+  });
+  const dkey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const TILES = [['#E6E8FF', '#4B57EE'], ['#FCE3F1', '#C2418C'], ['#DDF4EE', '#138A6E'], ['#FFF0D6', '#B7791F']];
+  const AREA_GLYPH = { 'a-spacing': 'א ב', 'a-linegap': '1:3', 'a-height': 'ה', 'a-lines': 'ש', 'a-seats': 'ב', 'a-weight': 'ת', 'a-legs': 'ק', 'a-roofs': 'ד', 'a-width': 'מ', 'a-strokes': 'ו', 'a-shape': 'א', 'a-sharp': 'ר', 'a-tagin': 'ט', 'a-slant': 'ל', 'a-tech': 'י', 'a-roll': 'ס' };
+  const ART = `<svg class="banner__art" viewBox="0 0 200 200" aria-hidden="true">
+      <rect x="28" y="40" width="120" height="140" rx="10" fill="#fff" opacity=".92" transform="rotate(-8 88 110)"/>
+      <g transform="rotate(-8 88 110)" stroke="#AEB5FA" stroke-width="5" stroke-linecap="round"><path d="M48 70h80M48 92h80M48 114h80M48 136h56"/></g>
+      <path d="M150 22c18 10 26 30 18 52l-44 78-12 6 2-14 44-78c4-14 0-30-8-44z" fill="#FFD36E"/>
+      <path d="M112 152l12-6-10-6z" fill="#1B1D3A"/>
+      <circle cx="44" cy="30" r="8" fill="#FF8FC7"/><circle cx="176" cy="120" r="6" fill="#7EE0C3"/><circle cx="20" cy="150" r="5" fill="#FFD36E"/>
+    </svg>`;
+  function activitySvg(pts) {
+    const W = 420, H = 150, P = 14, T = 34;
+    if (!pts.length) return `<p class="muted" style="margin:14px 0 8px">עוד אין ציונים בתקופה הזו. אחרי בדיקה או השוואה, הקו יופיע כאן.</p>`;
+    const xs = i => pts.length === 1 ? W / 2 : P + i * (W - 2 * P) / (pts.length - 1);
+    const lo = Math.max(0, Math.min(...pts.map(p => p.v)) - 15), hi = 100;
+    const ys = v => T + (H - T - P) * (1 - (v - lo) / (hi - lo || 1));
+    const P2 = pts.map((p, i) => [xs(i), ys(p.v)]);
+    let d = `M${P2[0][0]},${P2[0][1]}`;
+    for (let i = 0; i < P2.length - 1; i++) {
+      const p0 = P2[i - 1] || P2[i], p1 = P2[i], p2 = P2[i + 1], p3 = P2[i + 2] || p2;
+      d += ` C${p1[0] + (p2[0] - p0[0]) / 6},${p1[1] + (p2[1] - p0[1]) / 6} ${p2[0] - (p3[0] - p1[0]) / 6},${p2[1] - (p3[1] - p1[1]) / 6} ${p2[0]},${p2[1]}`;
+    }
+    let bi = 0; pts.forEach((p, i) => { if (p.v >= pts[bi].v) bi = i; });
+    const [bx, by] = P2[bi], lbl = `הכי גבוה: ${pts[bi].v}`, bw = lbl.length * 8.4 + 20, bxx = Math.min(W - bw / 2, Math.max(bw / 2, bx));
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="הציון הממוצע לאורך זמן">
+      <defs><linearGradient id="actfill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4B57EE" stop-opacity=".16"/><stop offset="1" stop-color="#4B57EE" stop-opacity="0"/></linearGradient></defs>
+      <rect x="${bx - 18}" y="${T - 4}" width="36" height="${H - T - P + 4}" rx="8" fill="#E6E8FF"/>
+      ${P2.length > 1 ? `<path d="${d} L${P2[P2.length - 1][0]},${H} L${P2[0][0]},${H} Z" fill="url(#actfill)"/>` : ''}
+      <path d="${d}" fill="none" stroke="#5A66F0" stroke-width="3.5" stroke-linecap="round"/>
+      <circle cx="${bx}" cy="${by}" r="7" fill="#4B57EE" stroke="#fff" stroke-width="3"/>
+      <rect x="${bxx - bw / 2}" y="0" width="${bw}" height="26" rx="8" fill="#4B57EE"/>
+      <text x="${bxx}" y="17.5" text-anchor="middle" font-size="13.5" font-weight="700" fill="#fff" font-family="Heebo, sans-serif" direction="rtl">${lbl}</text>
+    </svg>`;
+  }
   LazyApp.home(h => {
     syncAreas(h);
-    const days = new Set((h.rows.practices || []).filter(p => !p._sample && p.when).map(p => String(p.when).slice(0, 10)));
-    const key = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    let streak = 0; const d = new Date(); if (!days.has(key(d))) d.setDate(d.getDate() - 1);
-    while (days.has(key(d))) { streak++; d.setDate(d.getDate() - 1); }
-    const checks = (h.rows.checks || []).filter(c => !c._sample && c.when).sort(byTime);
-    const lastCheck = checks[checks.length - 1];
-    const sinceCheck = lastCheck ? Math.round((new Date(iso()) - new Date(String(lastCheck.when).slice(0, 10))) / 864e5) : null;
+    const mine = t => (h.rows[t] || []).filter(r => !r._sample && r.when);
+    const prs = mine('practices'), chs = mine('checks');
+    const perDay = {};
+    for (const r of prs.concat(chs)) { const k = String(r.when).slice(0, 10); perDay[k] = (perDay[k] || 0) + 1; }
+    const d = new Date(); let streak = 0; if (!perDay[dkey(d)]) d.setDate(d.getDate() - 1);
+    while (perDay[dkey(d)]) { streak++; d.setDate(d.getDate() - 1); }
+    let week = 0; for (let i = 0; i < 7; i++) { const x = new Date(); x.setDate(x.getDate() - i); if (perDay[dkey(x)]) week++; }
+    const hr = new Date().getHours(), hello = hr < 5 ? 'לילה טוב' : hr < 12 ? 'בוקר טוב' : hr < 18 ? 'צהריים טובים' : 'ערב טוב';
     const w = weakestArea(h);
-    const body = w ? `<p style="margin:0 0 4px">הכי חשוב לעבוד עליו עכשיו: <b>${h.esc(w.a.name)}</b> <b style="color:${color(w.pts[w.pts.length - 1].v)}">(${w.pts[w.pts.length - 1].v})</b></p>
-        <p class="muted" style="margin:0 0 12px;font-size:15px">${h.esc(w.a.how || '')}</p>
-        <a class="btn" href="${measureHref(w.a.id)}" style="width:100%">${h.icon('camera')}${actLabel(w.a.id)}: ${h.esc(w.a.name)}</a>`
-      : `<p style="margin:0 0 12px">עוד אין מדידות. כדאי להתחיל בבדיקת מזוזה: מצלמים את כל המזוזה, ומקבלים ציון לכל תחום ומה הכי חשוב לשפר.</p>
-        <a class="btn" href="#/x/check" style="width:100%">${h.icon('camera')}בדיקת מזוזה ראשונה</a>`;
-    return `<section class="card set" style="border:2px solid var(--accent)">
-        <h2 style="margin:0 0 8px">הצעד הבא שלך</h2>${body}
-        <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap">
-          <a class="btn btn--ghost btn--sm" href="#/x/today">מה לתרגל היום</a><a class="btn btn--ghost btn--sm" href="#/x/areas">כל התחומים</a></div>
-        <p class="muted" style="margin:12px 0 0;font-size:15px">${streak ? `רצף של <b>${streak}</b> ${streak === 1 ? 'יום' : 'ימים'} עם תרגול.` : 'היום עוד לא נרשם תרגול.'}
-          ${sinceCheck == null ? '' : sinceCheck >= 14 ? ` עברו ${sinceCheck} ימים מבדיקת המזוזה האחרונה. כדאי לבדוק שוב ולראות התקדמות.` : ` בדיקת מזוזה אחרונה: ${h.esc(h.relDay(lastCheck.when))}.`}</p>
+    const lastCheck = chs.sort(byTime)[chs.length - 1];
+    const sinceCheck = lastCheck ? Math.round((new Date(iso()) - new Date(String(lastCheck.when).slice(0, 10))) / 864e5) : null;
+    const banner = `<section class="banner">${ART}
+        <h1>${hello}, ברוך שובך</h1>
+        <p>${week ? `השבוע תרגלת <b>${week}</b> ${week === 1 ? 'יום' : 'ימים'} מתוך 7.${streak > 1 ? ` רצף של <b>${streak}</b> ימים ברציפות.` : ''}` : 'השבוע עוד לא נרשם תרגול.'}
+          ${w ? ` הכי חשוב עכשיו: <b>${h.esc(w.a.name)}</b> (${w.pts[w.pts.length - 1].v}).` : ' מתחילים בבדיקת מזוזה, ומקבלים ציון לכל תחום.'}</p>
+        <a class="btn" href="${w ? measureHref(w.a.id) : '#/x/check'}">${h.icon('camera')}${w ? `${actLabel(w.a.id)}: ${h.esc(w.a.name)}` : 'בדיקת מזוזה ראשונה'}</a>
       </section>`;
+    // כרטיסי התחומים: שלושת החלשים שיש להם מדידה, וכרטיס להוספת בדיקה
+    const scored = (h.rows.areas || []).map(a => ({ a, pts: series(h, a.id) })).filter(x => x.pts.length).sort((x, y) => x.pts[x.pts.length - 1].v - y.pts[y.pts.length - 1].v).slice(0, 3);
+    const cards = scored.map((x, i) => { const v = x.pts[x.pts.length - 1].v, [t, tc] = TILES[i % 4];
+      return `<a class="acard" href="#/t/areas/${h.esc(x.a.id)}"><div class="acard__art" style="--t:${t};--tc:${tc}"><b>${h.esc(AREA_GLYPH[x.a.id] || 'א')}</b></div>
+        <h3>${h.esc(x.a.name)}</h3><div class="bar"><i style="width:${v}%;background:${tc}"></i></div>
+        <small><span>ציון <b>${v}</b></span><span>${x.pts.length} מדידות</span></small></a>`; }).join('');
+    const areas = `<section class="dash-sec"><div class="dash-sec__head"><h2>התחומים שלך</h2><a href="#/x/areas">כל התחומים</a></div>
+        <div class="acards">${cards}<a class="acard acard--add" href="#/x/check">${h.icon('plus')}<span>בדיקה חדשה</span></a></div></section>`;
+    // ההתקדמות: ציון ממוצע לכל יום
+    const since = actRange === 'week' ? 7 : actRange === 'month' ? 31 : 99999;
+    const dayV = {};
+    const add = (when, v) => { if (!num(v)) return; const k = String(when).slice(0, 10); if ((new Date(iso()) - new Date(k)) / 864e5 > since) return; (dayV[k] = dayV[k] || []).push(Number(v)); };
+    chs.forEach(c => add(c.when, c.total)); prs.forEach(p => { if (num(p.match)) add(p.when, p.match); else if (num(p.score)) add(p.when, Number(p.score) * 10); });
+    const pts = Object.keys(dayV).sort().map(k => ({ k, v: avg(dayV[k]) }));
+    const fmt = k => new Date(k).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' });
+    const act = `<section class="card act"><div class="act__head"><div><h2>ההתקדמות שלך</h2><small>${pts.length ? `${fmt(pts[0].k)} עד ${fmt(pts[pts.length - 1].k)} · ציון ממוצע בכל יום` : 'ציון ממוצע בכל יום'}</small></div>
+        <div class="seg-view">${[['week', 'שבוע'], ['month', 'חודש'], ['all', 'הכל']].map(([k, l]) => `<button class="${actRange === k ? 'on' : ''}" data-act="${k}">${l}</button>`).join('')}</div></div>
+        ${activitySvg(pts)}</section>`;
+    // לוח חודשי
+    const m0 = new Date(); m0.setDate(1); m0.setMonth(m0.getMonth() + calOff);
+    const first = new Date(m0), start = new Date(m0); start.setDate(1 - first.getDay());
+    const cells = []; for (let i = 0; i < 42; i++) { const x = new Date(start); x.setDate(start.getDate() + i); if (i >= 35 && x.getMonth() !== m0.getMonth()) break; cells.push(x); }
+    const lv = n => !n ? '' : n === 1 ? 'l1' : n === 2 ? 'l2' : 'l3';
+    const cal = `<section class="card cal"><div class="cal__head"><h2>ימי התרגול שלי</h2>
+        <div class="cal__nav"><button data-cal="-1" aria-label="החודש הקודם">›</button><span>${m0.toLocaleDateString('he-IL', { month: 'long' })}</span><button data-cal="1" aria-label="החודש הבא" ${calOff >= 0 ? 'disabled style="opacity:.3"' : ''}>‹</button></div></div>
+        <div class="cal__grid">${['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'].map(x => `<span>${x}</span>`).join('')}
+        ${cells.map(x => `<i class="${x.getMonth() !== m0.getMonth() ? 'out' : lv(perDay[dkey(x)])} ${dkey(x) === iso() ? 'today' : ''}" title="${perDay[dkey(x)] || 0} תרגולים">${x.getDate()}</i>`).join('')}</div>
+        <div class="cal__legend">מעט <i style="background:#D9DCFF"></i><i style="background:#9AA3F7"></i><i style="background:#4B57EE"></i> הרבה</div></section>`;
+    // המשימות הבאות
+    const tasks = [];
+    if (w) tasks.push(['camera', TILES[0], `תרגול: ${w.a.name}`, 'התחום הכי חלש שלך עכשיו', measureHref(w.a.id)]);
+    tasks.push(['list', TILES[1], 'מה לתרגל היום', 'שתי אותיות וכלל אחד', '#/x/today']);
+    tasks.push(['check', TILES[2], sinceCheck == null ? 'בדיקת מזוזה ראשונה' : 'בדיקת מזוזה', sinceCheck == null ? 'ציון לכל תחום' : sinceCheck >= 14 ? `עברו ${sinceCheck} ימים מהבדיקה האחרונה` : `הבדיקה האחרונה: ${h.relDay(lastCheck.when)}`, '#/x/check']);
+    tasks.push(['chat', TILES[3], 'שאלה על צילום', 'גגות, מושבים, עובי קולמוס', '#/x/q']);
+    const side = `<section class="dash-sec"><div class="dash-sec__head"><h2>המשימות הבאות</h2><a href="#/x/today">להיום</a></div>
+        <div class="tasks">${tasks.map(([ic, [t, tc], b, s, href]) => `<a class="task" href="${href}"><span class="task__ic" style="--t:${t};--tc:${tc}">${h.icon(ic)}</span><div><b>${h.esc(b)}</b><small>${h.esc(s)}</small></div>${h.icon('back', 'chev')}</a>`).join('')}</div></section>`;
+    return `<div class="dash"><div class="dash__main">${banner}${areas}${act}</div><div class="dash__side">${cal}${side}</div></div>`;
   });
 
   // תזכורת לגיבוי: הנתונים שמורים רק בטלפון, אז פעם בשבוע מזכירים לשמור עותק

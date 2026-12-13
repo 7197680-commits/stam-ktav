@@ -226,7 +226,7 @@
     name: 'שיפור כתב סת״ם',
     purpose: 'כל הכללים מהחומרים שלך במקום אחד, ציון לכל אות, ויומן תרגולים. כל יום המערכת אומרת לך מה לתרגל.',
     owner: '',
-    style: 'clean-pro',
+    style: 'indigo-dash',
     styleOptions: ['clean-pro', 'playful-blocks', 'bold-dark'],
     brand: { accent: '#21ADAD', logo: '' },
     cover: '',

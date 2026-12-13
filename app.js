@@ -20,7 +20,9 @@
     'soft-air': { label: 'רך ואוורירי', sw: ['#EEECF5', '#FFFFFF', '#1F1C2E', '#5B5BD6'] },
     'photo-immersive': { label: 'חווייתי ותמונתי', sw: ['#0E1714', '#1D3A30', '#F3F6F4', '#FFFFFF'] },
     'playful-blocks': { label: 'צבעוני ושמח', sw: ['#FFF9EF', '#FFE48A', '#E3DAFF', '#1C1B1F'] },
-    'school-soft': { label: 'סגול ורך', sw: ['#F3F1FB', '#FFFFFF', '#1E1B3A', '#6C4CF1'] }
+    'school-soft': { label: 'סגול ורך', sw: ['#F3F1FB', '#FFFFFF', '#1E1B3A', '#6C4CF1'] },
+    'indigo-dash': { label: 'לוח בקרה כחול־סגול', sw: ['#F3F4FD', '#FFFFFF', '#6E78F2', '#4B57EE'] }
+
   };
   // מין דקדוקי של פריט בטבלה: gender: 'f' או 'm' ב-blueprint.js. בלי הגדרה, ניחוש לפי האות האחרונה (ה = נקבה)
   const fem = t => (t && t.gender) ? t.gender === 'f' : /ה$/.test((t && t.item) || '');
@@ -314,9 +316,9 @@
 
   // ---------- ערכת נושא ----------
   function applyTheme() {
-    const theme = Q.get('theme') || DB.settings.theme || BP.style || 'clean-pro';
+    const theme = Q.get('theme') || (DB.settings.themeV === 2 && DB.settings.theme) || BP.style || 'clean-pro';
     document.documentElement.dataset.theme = THEMES[theme] ? theme : 'clean-pro';
-    const accent = DB.settings.accent || BP.styleAccents?.[theme] || BP.brand?.accent;
+    const accent = (DB.settings.themeV === 2 && DB.settings.accent) || BP.styleAccents?.[theme] || (theme === 'indigo-dash' ? null : BP.brand?.accent);
     const st = document.documentElement.style;
     if (accent) { st.setProperty('--accent', accent); st.setProperty('--on-accent', onColor(accent)); }
     else { st.removeProperty('--accent'); st.removeProperty('--on-accent'); }
@@ -691,7 +693,7 @@
       } catch (err) { toast(err.message || 'המחיקה נכשלה'); }
       return;
     }
-    if (d.themePick) { await api.saveSettings({ theme: d.themePick }); applyTheme(); render(); return; }
+    if (d.themePick) { await api.saveSettings({ theme: d.themePick, themeV: 2 }); applyTheme(); render(); return; }
     if (el.hasAttribute('data-accent-reset')) { await api.saveSettings({ accent: '' }); applyTheme(); render(); return; }
     if (d.export) { exportCsv(T(d.export)); return; }
     if (d.rec !== undefined) { toggleRec(el); return; }
@@ -720,7 +722,7 @@
     const s = e.target.closest('[data-setting]');
     if (s) { await api.saveSettings({ [s.dataset.setting]: s.value.trim() }); toast('נשמר'); return; }
     const a = e.target.closest('[data-accent]');
-    if (a) { await api.saveSettings({ accent: a.value }); applyTheme(); return; }
+    if (a) { await api.saveSettings({ accent: a.value, themeV: 2, theme: document.documentElement.dataset.theme }); applyTheme(); return; }
     const rs = e.target.closest('[data-restore]');
     if (rs && rs.files[0]) {
       try {

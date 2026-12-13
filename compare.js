@@ -319,7 +319,7 @@ window.StamCompare = (function () {
     const top = [], used = new Set();
     for (const t of tries) { if (used.has(t.c.id)) continue; used.add(t.c.id); top.push(t); if (top.length >= 4) break; }
     const results = top.map(t => { const R = ref(t.ch); const al = align(R, t.U2, t.ch); return finish(R, t.U2, t.ch, al, img); }).sort((a, b) => b.raw - a.raw);
-    return { results, found: tries.length };
+    return { results, found: tries.length, crowd: P.big.length, hMed: hMed / (P.scale || 1) };
   }
 
   // ציון ההתאמה מכויל לפי כתב של סופר מומחה (יענקי שוורץ): חפיפה של 75% ומעלה עם הלוח היא כבר 100.
