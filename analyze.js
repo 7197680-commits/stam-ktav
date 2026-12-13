@@ -176,6 +176,22 @@ window.StamAnalyze = (function () {
     const b = sxx ? sxy / sxx : 0; return { a: my - b * mx, b };
   }
 
+  // קו מעט מעוקל (y = a + b*x + c*x²): צילום של קלף שמתעקם קצת לא נחשב לשורה עקומה
+  function fitQuad(pts) {
+    if (pts.length < 8) { const f = fitLine(pts); return { ...f, c: 0, at: x => f.a + f.b * x }; }
+    const mx = mean(pts.map(p => p[0])), sx = std(pts.map(p => p[0])) || 1;
+    const S = [0, 0, 0, 0, 0], T = [0, 0, 0];
+    for (const [x0, y] of pts) { const x = (x0 - mx) / sx; let xp = 1; for (let k = 0; k < 5; k++) { S[k] += xp; if (k < 3) T[k] += xp * y; xp *= x; } }
+    const M = [[S[0], S[1], S[2], T[0]], [S[1], S[2], S[3], T[1]], [S[2], S[3], S[4], T[2]]];
+    for (let i = 0; i < 3; i++) { let piv = i; for (let r = i + 1; r < 3; r++) if (Math.abs(M[r][i]) > Math.abs(M[piv][i])) piv = r; [M[i], M[piv]] = [M[piv], M[i]]; if (!M[i][i]) { const f = fitLine(pts); return { ...f, c: 0, at: x => f.a + f.b * x }; } for (let r = 0; r < 3; r++) if (r !== i) { const k = M[r][i] / M[i][i]; for (let cc = i; cc < 4; cc++) M[r][cc] -= k * M[i][cc]; } }
+    const q = [M[0][3] / M[0][0], M[1][3] / M[1][1], M[2][3] / M[2][2]];
+    const lin = fitLine(pts);
+    return { a: lin.a, b: lin.b, at: x => { const u = (x - mx) / sx; return q[0] + q[1] * u + q[2] * u * u; } };
+  }
+
+  // כמה פיזור יש, בלי שכמה ערכים חריגים (אות שבורה בצילום) יקבעו הכל
+  const robustCv = a => { if (a.length < 4) return 0; const m = median(a); return m ? 1.4826 * median(a.map(v => Math.abs(v - m))) / m : 0; };
+
   async function analyzeOnce(file, opt) {
     const img = await loadImage(file);
     const crop = opt && opt.nocrop ? { x: 0, y: 0, w: img.width, h: img.height } : findParchment(img);
@@ -195,7 +211,21 @@ window.StamAnalyze = (function () {
     const areas = big.map(b => b.area).sort((x, y) => x - y);
     const a90 = areas[Math.floor(areas.length * 0.9)];
     const hMed = median(big.filter(c => c.area > a90 * 0.25).map(c => c.h));
-    const letters0 = big.filter(c => c.h > hMed * 0.45 && c.h < hMed * 2.6 && c.area > hMed * hMed * 0.06);
+    let letters0 = big.filter(c => c.h > hMed * 0.45 && c.h < hMed * 2.6 && c.area > hMed * hMed * 0.06);
+    // שני דפים או שני טורים בצילום אחד: מוצאים רצועה ריקה לאורך הדף, ומודדים רק את הטור הגדול
+    {
+      const xs0 = Math.min(...letters0.map(c => c.x0)), xs1 = Math.max(...letters0.map(c => c.x1));
+      const cov = new Uint16Array(xs1 - xs0 + 2);
+      for (const c of letters0) for (let x = c.x0; x <= c.x1; x++) cov[x - xs0]++;
+      const minRun = hMed * 2.5; let best = null;
+      for (let x = 0, run = 0; x < cov.length; x++) {
+        if (cov[x] === 0) run++; else { if (run >= minRun && (!best || run > best.run)) best = { run, mid: xs0 + x - run / 2 }; run = 0; }
+      }
+      if (best) {
+        const L = letters0.filter(c => c.cx < best.mid), R = letters0.filter(c => c.cx >= best.mid);
+        if (L.length >= 20 && R.length >= 20) letters0 = R.length >= L.length ? R : L;
+      }
+    }
 
     // מקבצים לשורות לפי מרכז גובה
     const sorted = [...letters0].sort((a, b) => a.cy - b.cy);
@@ -237,7 +267,13 @@ window.StamAnalyze = (function () {
       bands.forEach((b, i) => { const ov = (Math.min(c.y1, b.bot) - Math.max(c.y0, b.top)) / b.core; if (ov > bo) { bo = ov; bi = i; } });
       if (bi >= 0 && bo > 0.45) groups[bi].push(c);
     }
-    const lineInfo = groups.filter(g => g.length >= 3).map(items => ({ items, ...bandOf(items) }));
+    let lineInfo = groups.filter(g => g.length >= 3).map(items => ({ items, ...bandOf(items) }));
+    // כותרת, הקדשה או הערה בגודל אחר הן לא חלק מהכתב שנבדק
+    if (lineInfo.length >= 3) {
+      const cm = median(lineInfo.map(l => l.core));
+      const same = lineInfo.filter(l => l.core > cm * 0.75 && l.core < cm * 1.33);
+      if (same.length >= minL) lineInfo = same;
+    }
     if (lineInfo.length < minL) throw new Error(minL === 1 ? 'לא מצאתי שורה של כתב. צלם מקרוב, באור טוב, ושהשורה תהיה ישרה בתמונה.' : 'לא הצלחתי לזהות שורות. ודא שהתמונה ישרה ושכל המזוזה בתוכה.');
     const coreMed = median(lineInfo.map(l => l.core));
 
@@ -254,7 +290,8 @@ window.StamAnalyze = (function () {
         if (inl.length >= 4) fit = fitLine(inl.map(c => [c.cx, c.bt]));
       }
       L.fit = fit; L.bodyH = bodyH;
-      const res = bodies.map(c => (c.bt - (fit.a + fit.b * c.cx)) / bodyH);
+      const qf = fitQuad(bodies.filter(c => Math.abs(c.bt - (fit.a + fit.b * c.cx)) < bodyH * 0.25).map(c => [c.cx, c.bt]));
+      const res = bodies.map(c => (c.bt - qf.at(c.cx)) / bodyH);
       // ישרות: כמה הגגות סוטים מהקו (בלי האותיות החריגות, שנמדדות בנפרד)
       const inRes = res.filter(r => Math.abs(r) < 0.25).map(Math.abs);
       if (inRes.length >= 4) roofRes.push(median(inRes) * 1.48);
@@ -265,11 +302,12 @@ window.StamAnalyze = (function () {
         if (inl.length >= 4) sfit = fitLine(inl.map(c => [c.cx, c.y1]));
       }
       L.sfit = sfit;
-      const sres = bodies.map(c => (c.y1 - (sfit.a + sfit.b * c.cx)) / bodyH);
+      const sq = fitQuad(bodies.filter(c => Math.abs(c.y1 - (sfit.a + sfit.b * c.cx)) < bodyH * 0.25).map(c => [c.cx, c.y1]));
+      const sres = bodies.map(c => (c.y1 - sq.at(c.cx)) / bodyH);
       const sIn = sres.filter(r => Math.abs(r) < 0.25).map(Math.abs);
       if (sIn.length >= 4) seatRes.push(median(sIn) * 1.48);
       // מושב שבורח מהקו (עולה או יורד יותר מ־12% מגובה האות) מסומן בכחול
-      bodies.forEach((c, i) => { if (Math.abs(sres[i]) > 0.12 && Math.abs(sres[i]) < 0.4) marks.push({ type: 'seat', c, up: sres[i] < 0 }); });
+      bodies.forEach((c, i) => { if (Math.abs(sres[i]) > 0.15 && Math.abs(sres[i]) < 0.4) marks.push({ type: 'seat', c, up: sres[i] < 0 }); });
       // גובה: בסת״ם האותיות תלויות מהשרטוט, אז הגג של כל אות צריך לגעת בקו הגגות. גג נמוך מדי (כמו ר׳ נמוכה) מסומן
       bodies.forEach((c, i) => {
         const flag = res[i] > 0.18;
@@ -285,7 +323,7 @@ window.StamAnalyze = (function () {
         if (x.g <= 0) continue; // חפיפה בגובה שונה (כמו צוואר הל׳) היא טבעית
         if (gMed && x.g < gMed * 2.2) { // לא רווח בין מילים
           allGapsN.push(x.g / L.core);
-          if (x.g < gMed * 0.3 || x.g > gMed * 1.9) marks.push({ type: 'gap', a: x.a, b: x.b });
+          if (x.g < gMed * 0.22 || x.g > gMed * 1.95) marks.push({ type: 'gap', a: x.a, b: x.b });
         }
       }
       // אותיות שנוגעות מתחברות לגוש אחד רחב
@@ -310,6 +348,8 @@ window.StamAnalyze = (function () {
       const gap = (B.fit.a + B.fit.b * xm) - (A.fit.a + A.fit.b * xm + A.bodyH);
       if (gap > 0 && gap < bh * 4) lgRatios.push(gap / bh);
     }
+    // שורה שדילגו עליה בכוונה (רווח של פרשה, או שורה ריקה בין קבוצות) לא נחשבת לרווח לא אחיד
+    if (lgRatios.length >= 3) { const m = median(lgRatios); for (let i = lgRatios.length - 1; i >= 0; i--) if (lgRatios[i] > m * 1.8) lgRatios.splice(i, 1); }
 
     // עובי קולמוס: עובי הגג (הקו האופקי) הוא רוחב הקולמוס. בודקים כמה פעמים הוא נכנס בשורה:
     // מקו הגגות של שורה אחת עד קו הגגות של השורה הבאה (האות ועוד הרווח שעד השורה הבאה)
@@ -338,21 +378,22 @@ window.StamAnalyze = (function () {
       cv: penAll.length > 5 ? std(penAll) / mean(penAll) : null
     } : null;
 
-    const cvGap = allGapsN.length > 5 ? std(allGapsN) / mean(allGapsN) : 0.5;
+    const cvGap = allGapsN.length > 5 ? robustCv(allGapsN) : 0.5;
     const lowFrac = mean(lowFlags);
     const roof = median(roofRes), seat = median(seatRes);
     const lgMed = median(lgRatios), lgCv = lgRatios.length > 1 ? std(lgRatios) / mean(lgRatios) : 0;
     const cvThick = thick.length > 5 ? std(thick) / mean(thick) : 0.4;
 
     // 9 המשבצות: כמה האותיות הרחבות רחוקות מהריבוע של הלוח
-    const G = { w: 0.97, roof: 0.32, gap: 0.37 };
+    // היעדים מכוילים לפי כתב של סופר מומחה (יענקי שוורץ): כך נמדדת אצלו אות רחבה, כולל המושב שיוצא מעט מהגג
+    const G = { w: 1.07, roof: 0.326, gap: 0.315 };
     const gw = median(grids.map(g => g.w)), gr = median(grids.filter(g => g.roof != null).map(g => g.roof)), gg = median(grids.filter(g => g.gap != null).map(g => g.gap));
     const over = (v, t, tol) => Math.max(0, Math.abs(v - t) - tol);
     let gridScore = null, weak = [];
     if (grids.length >= 6) {
-      gridScore = 100 - over(gw, G.w, 0.05) * 220;
-      if (gr) gridScore -= over(gr, G.roof, 0.04) * 260;
-      if (gg) gridScore -= over(gg, G.gap, 0.05) * 200;
+      gridScore = 100 - over(gw, G.w, 0.1) * 220;
+      if (gr) gridScore -= over(gr, G.roof, 0.016) * 1000;
+      if (gg) gridScore -= over(gg, G.gap, 0.052) * 600;
       gridScore = Math.round(clamp(gridScore));
       // מסמנים רק את 12 האותיות הרחוקות ביותר מהריבוע, כדי שהתמונה תישאר קריאה
       const dev = g => Math.max(Math.abs(g.w - G.w) - 0.22, g.gap != null ? Math.abs(g.gap - G.gap) - 0.15 : -1);
@@ -370,24 +411,31 @@ window.StamAnalyze = (function () {
       });
     }
 
+    // הספים מכוילים כך שכתב של סופר מומחה (יענקי שוורץ, מזוזות ומגילות) מקבל 100.
+    // אותיות קטנות בצילום (פחות מ־35 נקודות גובה) מודדות פחות מדויק, אז נותנים להן מרווח
+    const small = Math.max(0, 35 - coreMed);
     const scores = {
-      s_spacing: Math.round(clamp(100 - (cvGap - 0.2) * 140)),
-      s_height: Math.round(clamp(100 - lowFrac * 400)),
-      s_lines: Math.round(clamp(100 - (roof - 0.02) * 800)),
-      s_linegap: Math.round(clamp(100 - Math.abs(lgMed - 1) * 90 - lgCv * 120)),
-      s_weight: Math.round(clamp(100 - (cvThick - 0.12) * 220))
+      s_spacing: Math.round(clamp(100 - Math.max(0, cvGap - 0.48) * 150)),
+      s_height: Math.round(clamp(100 - Math.max(0, lowFrac - 0.03) * 400)),
+      s_lines: Math.round(clamp(100 - Math.max(0, roof - 0.04) * 700)),
+      s_linegap: Math.round(clamp(100 - Math.max(0, Math.abs(lgMed - 1) - 0.12) * 150 - Math.max(0, lgCv - 0.1) * 150)),
+      s_weight: Math.round(clamp(100 - Math.max(0, cvThick - 0.18 - small * 0.008) * 220))
     };
     if (!lgRatios.length) delete scores.s_linegap; // שורה אחת: אין רווח בין שורות למדוד
     // כשיש מעט אותיות (צילום של תרגיל קצר) לא נותנים ציון שאין לו מספיק נתונים
     if (allGapsN.length < 12) delete scores.s_spacing;
     if (thick.length < 10) delete scores.s_weight;
-    if (seatRes.length) scores.s_seats = Math.round(clamp(100 - (seat - 0.03) * 700));
+    if (seatRes.length) scores.s_seats = Math.round(clamp(100 - Math.max(0, seat - 0.056 - small * 0.0012) * 800));
     if (gridScore != null) scores.s_grid = gridScore;
     const total = Math.round(mean(Object.values(scores)));
+    if (gridScore != null && gridScore >= 95) weak = []; // האותיות יושבות על המשבצות: אין אותיות "רחוקות מהלוח" להראות
+    // כשהמדד יוצא 95 ומעלה, הסימונים שלו הם שונות טבעית של הכתב ולא טעות, אז לא מסמנים אותם
+    const MK = { gap: 's_spacing', seat: 's_seats', height: 's_height', grid: 's_grid' };
+    for (let i = marks.length - 1; i >= 0; i--) { const k = MK[marks[i].type]; if (k && (scores[k] == null || scores[k] >= 95)) marks.splice(i, 1); }
     const facts = {
       lines: lineInfo.length, letters: letterCount, cvGap, lowFrac, lowCount: lowFlags.filter(Boolean).length,
-      pen: penInfo, roof, seat, seatMarks: marks.filter(m => m.type === 'seat').length, lgMed, lgCv, cvThick, touching, gapMarks: marks.filter(m => m.type === 'gap').length,
-      gridN: grids.length, gridW: gw * 3.1, gridRoof: gr ? gr * 3.1 : null, gridGap: gg ? gg * 3.1 : null, gridMarks: marks.filter(m => m.type === 'grid').length
+      pen: penInfo, coreMed, roof, seat, seatMarks: marks.filter(m => m.type === 'seat').length, lgMed, lgCv, cvThick, touching, gapMarks: marks.filter(m => m.type === 'gap').length,
+      gridN: grids.length, gridW: gw / G.w * 3, gridRoof: gr ? gr * 3.1 : null, gridGap: gg ? gg / G.gap * 1.05 : null, gridMarks: marks.filter(m => m.type === 'grid').length
     };
 
     // ציור הסימונים

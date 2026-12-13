@@ -275,7 +275,7 @@
         const { results } = await window.StamCompare.autoCompare(blob, WIDE);
         const best = results[0];
         // אותה אות יכולה להופיע בשני חיתוכים סמוכים, אז מדלגים על כפילות
-        if (best && best.match >= 63 && !out.some(o => o.letter === best.letter && o.match === best.match)) out.push(best);
+        if (best && best.match >= 73 && !out.some(o => o.letter === best.letter && o.match === best.match)) out.push(best);
         if (out.length >= 3) break;
       } catch { /* האות לא זוהתה, מדלגים */ }
       await new Promise(res => setTimeout(res, 0));

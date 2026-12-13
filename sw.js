@@ -1,7 +1,7 @@
 // שומר את קבצי המערכת בטלפון, כדי שהיא תיפתח מהר גם עם קליטה חלשה.
 // הנתונים עצמם נשמרים בטלפון, במאגר נפרד.
-const CACHE = 'stam-ktav-v24';
-const SHELL = ['./', 'index.html', 'app.css?v=24', 'app.js?v=24', 'blueprint.js?v=24', 'config.js?v=24', 'custom.js?v=24', 'analyze.js?v=24', 'ref.js?v=24', 'compare.js?v=24', 'claude.js?v=24', 'question.js?v=24', 'crop.js?v=24', 'icon.svg', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest'];
+const CACHE = 'stam-ktav-v25';
+const SHELL = ['./', 'index.html', 'app.css?v=25', 'app.js?v=25', 'blueprint.js?v=25', 'config.js?v=25', 'custom.js?v=25', 'analyze.js?v=25', 'ref.js?v=25', 'compare.js?v=25', 'claude.js?v=25', 'question.js?v=25', 'crop.js?v=25', 'icon.svg', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

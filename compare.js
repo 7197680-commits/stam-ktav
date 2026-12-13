@@ -35,7 +35,7 @@ window.StamCompare = (function () {
 
   // מכינים את הצילום פעם אחת: גווני אפור, דיו, וכל הכתמים (אותיות) שבו
   function prep(img) {
-    const k = Math.min(1, 800 / Math.max(img.width, img.height));
+    const k = Math.min(1, 1200 / Math.max(img.width, img.height));
     const W = Math.round(img.width * k), H = Math.round(img.height * k);
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const cx = cv.getContext('2d'); cx.drawImage(img, 0, 0, W, H);
@@ -73,7 +73,8 @@ window.StamCompare = (function () {
       }
       comps.push({ id, n, x0, y0, x1, y1, cx: sx / n, cy: sy / n });
     }
-    const big = comps.filter(c => c.n > W * H * 0.001 && !((c.x1 - c.x0) > W * 0.9 || (c.y1 - c.y0) > H * 0.95));
+    // סף נמוך, כדי שגם אותיות דקות (ו׳, ז׳, נ׳, י׳) בצילום של דף שלם לא ייזרקו כרעש
+    const big = comps.filter(c => c.n > Math.max(25, W * H * 0.00012) && !((c.x1 - c.x0) > W * 0.9 || (c.y1 - c.y0) > H * 0.95));
     return { cv, W, H, g, m, lab, comps, big, thr };
   }
 
@@ -224,9 +225,9 @@ window.StamCompare = (function () {
   function gapsFrom(F, Z) {
     const g = [];
     const add = (key, sev, text, tip) => { if (sev > 0) g.push({ key, label: LABELS[key] || key, sev, text, tip }); };
-    if (F.roof) { const d = F.roof.user - F.roof.ref; if (Math.abs(d) >= 0.2) add('roof', Math.abs(d) / 0.5, `הגג ${d > 0 ? 'עבה' : 'דק'} מדי: ${f1(F.roof.user)} ע״ק, ובלוח ${f1(F.roof.ref)}.`, 'הגג צריך להיות בעובי ע״ק אחד, בדיוק השורה העליונה.'); }
-    if (F.base) { const d = F.base.user - F.base.ref; if (Math.abs(d) >= 0.2) add('base', Math.abs(d) / 0.5, `המושב ${d > 0 ? 'עבה' : 'דק'} מדי: ${f1(F.base.user)} ע״ק, ובלוח ${f1(F.base.ref)}.`, 'המושב צריך להיות בעובי ע״ק אחד, בדיוק השורה התחתונה.'); }
-    if (F.gap) { const d = F.gap.user - F.gap.ref; if (Math.abs(d) >= 0.2) add('gap', Math.abs(d) / 0.5, `החלל ${d > 0 ? 'גבוה' : 'נמוך'} מדי: ${f1(F.gap.user)} ע״ק, ובלוח ${f1(F.gap.ref)}.`, 'בלוח החלל מעט יותר מע״ק אחד.'); }
+    if (F.roof) { const d = F.roof.user - F.roof.ref; if (Math.abs(d) >= 0.3) add('roof', Math.abs(d) / 0.5, `הגג ${d > 0 ? 'עבה' : 'דק'} מדי: ${f1(F.roof.user)} ע״ק, ובלוח ${f1(F.roof.ref)}.`, 'הגג צריך להיות בעובי ע״ק אחד, בדיוק השורה העליונה.'); }
+    if (F.base) { const d = F.base.user - F.base.ref; if (Math.abs(d) >= 0.3) add('base', Math.abs(d) / 0.5, `המושב ${d > 0 ? 'עבה' : 'דק'} מדי: ${f1(F.base.user)} ע״ק, ובלוח ${f1(F.base.ref)}.`, 'המושב צריך להיות בעובי ע״ק אחד, בדיוק השורה התחתונה.'); }
+    if (F.gap) { const d = F.gap.user - F.gap.ref; if (Math.abs(d) >= 0.3) add('gap', Math.abs(d) / 0.5, `החלל ${d > 0 ? 'גבוה' : 'נמוך'} מדי: ${f1(F.gap.user)} ע״ק, ובלוח ${f1(F.gap.ref)}.`, 'בלוח החלל מעט יותר מע״ק אחד.'); }
     if (F.width) { const d = F.width.user - F.width.ref; if (Math.abs(d) >= 0.25) add('width', Math.abs(d) / 0.6, `האות ${d > 0 ? 'רחבה' : 'צרה'} מדי: ${f1(F.width.user)} ע״ק, ובלוח ${f1(F.width.ref)}.`, d > 0 ? 'רוחב מוגזם פותח חללים גדולים בתוך האות.' : ''); }
     if (F.stroke) { const d = F.stroke.user - F.stroke.ref; if (Math.abs(d) >= 0.1 && Math.abs(d) / F.stroke.ref >= 0.3) add('stroke', Math.abs(d) / F.stroke.ref, `הקווים המאונכים ${d > 0 ? 'עבים' : 'דקים'} מדי: ${f1(F.stroke.user)} ע״ק, ובלוח ${f1(F.stroke.ref)}.`, 'בלוח הדפנות והקווים המאונכים דקים, כרבע עד שליש ע״ק.'); }
     if (F.desc) { const d = F.desc.user - F.desc.ref; if (Math.abs(d) >= 0.4) add('desc', Math.abs(d) / 1, `הירידה ${d > 0 ? 'ארוכה' : 'קצרה'} מדי: ${f1(F.desc.user)} ע״ק מתחת לקו, ובלוח ${f1(F.desc.ref)}.`, ''); }
@@ -289,14 +290,32 @@ window.StamCompare = (function () {
         const al = align(R, U2, ch, true); if (al) tries.push({ c, ch, v: al.best.v, U2 });
       }
     }
+    // כשמחפשים אות אחת: כתם שאות אחרת מתאימה לו יותר הוא כנראה אות אחרת (למשל צ׳ כשמחפשים ג׳), אז מדלגים עליו
+    if (set.length === 1 && tries.length) {
+      const ALL = 'אבגדהוזחטיכךלמםנןסעפףצץקרשת'.split('').filter(ch => ch !== set[0] && ref(ch));
+      const ok = tries.filter(t => {
+        const fu = frame(t.U2.m, t.U2.W, t.U2.H);
+        for (const ch of ALL) {
+          const R = ref(ch); const fr = frame(R.m, R.w, R.h);
+          const asp = (fu.W / fu.H) / (fr.W / fr.H); if (asp < 0.6 || asp > 1.65) continue;
+          const al = align(R, t.U2, ch, true); if (al && al.best.v > t.v + 0.03) return false;
+        }
+        return true;
+      });
+      if (ok.length) tries.splice(0, tries.length, ...ok);
+    }
     if (!tries.length) throw new Error(set.length === 1 ? `לא מצאתי ${set[0]} בתמונה. צלם אותה מקרוב, או גע בה בעצמך.` : 'לא מצאתי בתמונה אף אחת מהאותיות של התחום הזה. צלם מקרוב יותר.');
     tries.sort((a, b) => b.v - a.v);
     // ארבעת הכתמים השונים הכי טובים, כל אחד עם האות שהכי מתאימה לו
     const top = [], used = new Set();
     for (const t of tries) { if (used.has(t.c.id)) continue; used.add(t.c.id); top.push(t); if (top.length >= 4) break; }
-    const results = top.map(t => { const R = ref(t.ch); const al = align(R, t.U2, t.ch); return finish(R, t.U2, t.ch, al, img); }).sort((a, b) => b.match - a.match);
+    const results = top.map(t => { const R = ref(t.ch); const al = align(R, t.U2, t.ch); return finish(R, t.U2, t.ch, al, img); }).sort((a, b) => b.raw - a.raw);
     return { results, found: tries.length };
   }
+
+  // ציון ההתאמה מכויל לפי כתב של סופר מומחה (יענקי שוורץ): חפיפה של 75% ומעלה עם הלוח היא כבר 100.
+  // חפיפה מלאה לא אפשרית, כי הלוח מצויר במשבצות קטנות ותמיד יש הבדל קטן בקצוות
+  const score = v => Math.round(Math.max(0, Math.min(1, (v - 0.3) / 0.45)) * 100);
 
   function finish(R, U2, ch, al, img) {
     const { best, fr, fu } = al;
@@ -336,7 +355,7 @@ window.StamCompare = (function () {
     const sum = document.createElement('canvas'); sum.width = cw; sum.height = head + ph + 50 + foot;
     const sx2 = sum.getContext('2d'); sx2.fillStyle = '#ffffff'; sx2.fillRect(0, 0, cw, sum.height);
     sx2.direction = 'rtl'; sx2.textAlign = 'right'; sx2.fillStyle = '#16302f'; sx2.font = 'bold 44px Assistant, Arial, sans-serif';
-    sx2.fillText(`${ch}׳ · התאמה ${Math.round(best.v * 100)}% לאות שבלוח`, cw - gap, 60);
+    sx2.fillText(`${ch}׳ · התאמה ${score(best.v)}% לאות שבלוח`, cw - gap, 60);
     let px = cw - gap;
     for (const [cnv, cap] of panels) {
       px -= cnv.width; sx2.drawImage(cnv, px, head); sx2.strokeStyle = '#d9e2e2'; sx2.lineWidth = 2; sx2.strokeRect(px, head, cnv.width, ph);
@@ -346,7 +365,7 @@ window.StamCompare = (function () {
     sx2.fillText('קווים אדומים: 9 המשבצות של הלוח · בתמונת ההבדל: שחור = כמו בלוח, אדום = חסר אצלך, כתום = מיותר אצלך', cw - gap, head + ph + 50 + 44);
     return {
       summaryImg: sum.toDataURL('image/jpeg', 0.88),
-      letter: ch, match: Math.round(best.v * 100), features: F, zones: Z, gaps,
+      letter: ch, match: score(best.v), raw: Math.round(best.v * 100), features: F, zones: Z, gaps,
       refImg: c1.toDataURL('image/png'), userImg: c2.toDataURL('image/jpeg', 0.8), overlayImg: c3.toDataURL('image/png')
     };
   }
