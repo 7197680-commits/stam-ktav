@@ -222,15 +222,18 @@ window.StamCompare = (function () {
 
   const f1 = v => (Math.round(v * 10) / 10).toLocaleString('he-IL');
   const LABELS = { roof: 'עובי הגג', base: 'עובי המושב', gap: 'גובה החלל', width: 'רוחב האות', stroke: 'עובי הקווים', desc: 'אורך הירידה', sharp: 'חדות סוף הירך', tagin: 'גובה התגין', taghead: 'גודל עיגול התגין' };
-  function gapsFrom(F, Z) {
+  // ב׳ (המושב יוצא מעבר לגב), ע׳ וק׳ (הרגל יורדת מתחת לשורה): חריגה רגילה שלהן לא נחשבת טעות, רק חריגה מוגזמת
+  const OVER = { 'ב': { width: 0.7, zoneExtra: 0.65, zones: ['במושב בצד ימין', 'במושב בצד שמאל'] }, 'ע': { desc: 1, zoneExtra: 0.65, zones: ['מתחת לשורה', 'במושב בצד שמאל'] }, 'ק': { desc: 1, zoneExtra: 0.65, zones: ['מתחת לשורה'] } };
+  function gapsFrom(F, Z, ch) {
     const g = [];
+    const ov = OVER[ch] || {};
     const add = (key, sev, text, tip) => { if (sev > 0) g.push({ key, label: LABELS[key] || key, sev, text, tip }); };
     if (F.roof) { const d = F.roof.user - F.roof.ref; if (Math.abs(d) >= 0.3) add('roof', Math.abs(d) / 0.5, `הגג ${d > 0 ? 'עבה' : 'דק'} מדי: ${f1(F.roof.user)} ע״ק, ובלוח ${f1(F.roof.ref)}.`, 'הגג צריך להיות בעובי ע״ק אחד, בדיוק השורה העליונה.'); }
     if (F.base) { const d = F.base.user - F.base.ref; if (Math.abs(d) >= 0.3) add('base', Math.abs(d) / 0.5, `המושב ${d > 0 ? 'עבה' : 'דק'} מדי: ${f1(F.base.user)} ע״ק, ובלוח ${f1(F.base.ref)}.`, 'המושב צריך להיות בעובי ע״ק אחד, בדיוק השורה התחתונה.'); }
     if (F.gap) { const d = F.gap.user - F.gap.ref; if (Math.abs(d) >= 0.3) add('gap', Math.abs(d) / 0.5, `החלל ${d > 0 ? 'גבוה' : 'נמוך'} מדי: ${f1(F.gap.user)} ע״ק, ובלוח ${f1(F.gap.ref)}.`, 'בלוח החלל מעט יותר מע״ק אחד.'); }
-    if (F.width) { const d = F.width.user - F.width.ref; if (Math.abs(d) >= 0.25) add('width', Math.abs(d) / 0.6, `האות ${d > 0 ? 'רחבה' : 'צרה'} מדי: ${f1(F.width.user)} ע״ק, ובלוח ${f1(F.width.ref)}.`, d > 0 ? 'רוחב מוגזם פותח חללים גדולים בתוך האות.' : ''); }
+    if (F.width) { const d = F.width.user - F.width.ref; if (Math.abs(d) >= (d > 0 && ov.width ? ov.width : 0.25)) add('width', Math.abs(d) / 0.6, `האות ${d > 0 ? 'רחבה' : 'צרה'} מדי: ${f1(F.width.user)} ע״ק, ובלוח ${f1(F.width.ref)}.`, d > 0 ? 'רוחב מוגזם פותח חללים גדולים בתוך האות.' : ''); }
     if (F.stroke) { const d = F.stroke.user - F.stroke.ref; if (Math.abs(d) >= 0.1 && Math.abs(d) / F.stroke.ref >= 0.3) add('stroke', Math.abs(d) / F.stroke.ref, `הקווים המאונכים ${d > 0 ? 'עבים' : 'דקים'} מדי: ${f1(F.stroke.user)} ע״ק, ובלוח ${f1(F.stroke.ref)}.`, 'בלוח הדפנות והקווים המאונכים דקים, כרבע עד שליש ע״ק.'); }
-    if (F.desc) { const d = F.desc.user - F.desc.ref; if (Math.abs(d) >= 0.4) add('desc', Math.abs(d) / 1, `הירידה ${d > 0 ? 'ארוכה' : 'קצרה'} מדי: ${f1(F.desc.user)} ע״ק מתחת לקו, ובלוח ${f1(F.desc.ref)}.`, ''); }
+    if (F.desc) { const d = F.desc.user - F.desc.ref; if (Math.abs(d) >= (d > 0 && ov.desc ? ov.desc : 0.4)) add('desc', Math.abs(d) / 1, `הירידה ${d > 0 ? 'ארוכה' : 'קצרה'} מדי: ${f1(F.desc.user)} ע״ק מתחת לקו, ובלוח ${f1(F.desc.ref)}.`, ''); }
     if (F.sharp) { const d = F.sharp.user - F.sharp.ref; if (d >= 0.15 && F.sharp.user >= F.sharp.ref * 1.4) add('sharp', d / 0.4, `סוף הירך לא חד: הקצה ברוחב ${Math.round(F.sharp.user * 100)}% מהירך, ובלוח ${Math.round(F.sharp.ref * 100)}%.`, 'הירך צריכה להיגמר בחוד. בסוף הקו עוצרים, ומגלגלים את הקולמוס כך שרק הפינה שלו נוגעת.'); }
     if (F.tagin) {
       if (!F.tagin.user) add('tagin', 1.2, 'לא מצאתי תגין על האות. בלוח יש לה תגין.', 'אם יש תגין בצילום, צלם מקרוב יותר. תגין דקים מאוד לפעמים נעלמים בצילום.');
@@ -239,7 +242,7 @@ window.StamCompare = (function () {
     if (F.taghead) { const d = F.taghead.user - F.taghead.ref; if (d > 0 && d / F.taghead.ref >= 0.35) add('taghead', d / F.taghead.ref, `עיגול התגין גדול מדי: יש בו פי ${f1(F.taghead.user / F.taghead.ref)} דיו מבלוח.`, 'העיגול שבראש התג קטן וחד. קיבלת על זה הערה אישית.'); }
     for (const z of Z) {
       if (z.miss >= 0.3 && z.miss >= z.extra) g.push({ key: z.key, label: z.label, sev: z.miss * 0.9, text: `חסר דיו ${z.key}: בלוח יש כאן דיו, ואצלך לא.`, tip: '' });
-      else if (z.extra >= 0.3) g.push({ key: z.key, label: z.label, sev: z.extra * 0.9, text: `יש דיו מיותר ${z.key}: בלוח המקום הזה ריק.`, tip: '' });
+      else if (z.extra >= (ov.zones && ov.zones.includes(z.key) ? ov.zoneExtra : 0.3)) g.push({ key: z.key, label: z.label, sev: z.extra * 0.9, text: `יש דיו מיותר ${z.key}: בלוח המקום הזה ריק.`, tip: '' });
     }
     return g.sort((a, b) => b.sev - a.sev);
   }
@@ -321,7 +324,7 @@ window.StamCompare = (function () {
     const { best, fr, fu } = al;
     const F = features(R.m, best.um, R, ch);
     const Z = zones(R.m, best.um, R);
-    const gaps = gapsFrom(F, Z);
+    const gaps = gapsFrom(F, Z, ch);
     // תמונות
     const z = 4;
     const grid = (cx) => {

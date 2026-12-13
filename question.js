@@ -89,7 +89,7 @@
       <p class="muted" style="margin:4px 0 0">בצילום הזה אין מספיק כתב כדי למדוד את זה. צלם עוד שורות, מקרוב ובאור טוב.</p></div>`;
     return `<div style="padding:10px 0;border-bottom:1px solid var(--line)">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b>${h.esc(title || M.label)}</b><b style="color:${color(s)}">${verdict(s)} · ${s}</b></div>
-      <p style="margin:4px 0 0">${h.esc(M.tip(r.facts))}</p></div>`;
+      <p style="margin:4px 0 8px">${h.esc(M.tip(r.facts))}</p>${r.images && r.images[k] ? `<img src="${r.images && r.images[k]}" data-zoom alt="הצילום, עם סימון רק של האותיות שההערה הזו מדברת עליהן" style="width:100%;border-radius:12px;border:1px solid var(--line);margin:0 0 6px;cursor:zoom-in"><p class="muted" style="font-size:14px;margin:0 0 10px">${h.icon('search')} סימנתי רק את האותיות של ההערה הזו. לחיצה מגדילה.</p>` : ''}</div>`;
   }
 
   function penHtml(h, r) {

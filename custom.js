@@ -189,12 +189,13 @@
           ${KEYS.filter(k => has(r.scores[k])).map(k => bar(A.METRICS[k].label, r.scores[k])).join('')}
         </section>
         ${window.StamAI ? window.StamAI.block(h, r, 'check') : ''}
-        ${r.facts.touching ? `<section class="card set" style="border:2px solid var(--c-red)"><b>${r.facts.touching} מקומות שנראים כמו אותיות נוגעות</b><p style="margin:6px 0 0">מסומנים באדום על התמונה. זו מדידה של צילום ולא בדיקת כשרות. כדאי להראות למגיה.</p></section>` : ''}
+        ${r.facts.touching ? `<section class="card set" style="border:2px solid var(--c-red)"><b>${r.facts.touching} מקומות שנראים כמו אותיות נוגעות</b><p style="margin:6px 0 0">מסומנים באדום על התמונה. זו מדידה של צילום ולא בדיקת כשרות. כדאי להראות למגיה.</p>${r.images && r.images.touching ? `<img src="${r.images.touching}" data-zoom alt="המקומות שנראים נוגעים, מסומנים" style="width:100%;border-radius:12px;border:1px solid var(--line);margin-top:10px;cursor:zoom-in">` : ''}</section>` : ''}
         <section class="section"><div class="section__head"><h2>${DA ? 'מה לתקן בתרגיל' : 'הכי חשוב לשפר'}</h2></div>
           ${imp.length ? window.StamStep(h, 'check', imp, (x, i) => `<div class="card set" style="margin:0">
             <b style="font-size:18px">${i + 1}. ${x.label} <span style="color:${color(x.s)}">(${x.s})</span></b>
             <a href="#/t/areas/a-${({ s_spacing: 'spacing', s_height: 'height', s_lines: 'lines', s_linegap: 'linegap', s_weight: 'weight', s_grid: 'shape', s_seats: 'seats' })[x.k]}" style="font-size:15px;display:inline-block;margin-top:4px">ההתקדמות שלך בתחום הזה</a>
             <p style="margin:6px 0 10px">${h.esc(x.tip)}</p>
+            ${r.images && r.images[x.k] ? `<img src="${r.images && r.images[x.k]}" data-zoom alt="הצילום, עם סימון רק של האותיות שההערה הזו מדברת עליהן" style="width:100%;border-radius:12px;border:1px solid var(--line);margin:0 0 6px;cursor:zoom-in"><p class="muted" style="font-size:14px;margin:0 0 10px">${h.icon('search')} סימנתי רק את האותיות של ההערה הזו. לחיצה מגדילה.</p>` : ''}
             <div class="list">${x.rules.map(rr => `<a class="item" href="#/t/rules/${h.esc(rr.id)}"><span class="item__main"><b>${h.esc(rr.title)}</b><small>${h.esc(rr.text || '')}</small></span></a>`).join('')}</div>
           </div>`) : `<div class="empty"><b>הכל נראה אחיד</b>בכל המדדים יצא ציון 90 ומעלה.</div>`}
         </section>

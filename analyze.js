@@ -240,7 +240,7 @@ window.StamAnalyze = (function () {
     if (good.length < minL) throw new Error(minL === 1 ? 'לא מצאתי שורה של כתב. צלם מקרוב, באור טוב, ושהשורה תהיה ישרה בתמונה.' : 'לא הצלחתי לזהות שורות. ודא שהתמונה ישרה ושכל המזוזה בתוכה.');
 
     const marks = []; // סימונים לציור
-    const allGapsN = [], lowFlags = [], roofRes = [], seatRes = [], thick = [], grids = [], penAll = [];
+    const allGapsN = [], lowFlags = [], roofRes = [], seatRes = [], thick = [], grids = [], penAll = [], wItems = [];
     let letterCount = 0, touching = 0;
     // רצועת השורה: לפי אותיות בגובה רגיל בלבד (בלי ל׳, בלי אותיות יורדות, בלי יו״ד)
     const bandOf = items => {
@@ -307,7 +307,8 @@ window.StamAnalyze = (function () {
       const sIn = sres.filter(r => Math.abs(r) < 0.25).map(Math.abs);
       if (sIn.length >= 4) seatRes.push(median(sIn) * 1.48);
       // מושב שבורח מהקו (עולה או יורד יותר מ־12% מגובה האות) מסומן בכחול
-      bodies.forEach((c, i) => { if (Math.abs(sres[i]) > 0.15 && Math.abs(sres[i]) < 0.4) marks.push({ type: 'seat', c, up: sres[i] < 0 }); });
+      // מושב שעולה מעל הקו מסומן מ־15%. ירידה קטנה מתחת לקו (כמו בע׳ או בק׳) טבעית, ומסומנת רק כשהיא מוגזמת
+      bodies.forEach((c, i) => { const r = sres[i]; if (((r < 0 && -r > 0.15) || (r > 0 && r > 0.3)) && Math.abs(r) < 0.45) marks.push({ type: 'seat', c, up: r < 0 }); });
       // גובה: בסת״ם האותיות תלויות מהשרטוט, אז הגג של כל אות צריך לגעת בקו הגגות. גג נמוך מדי (כמו ר׳ נמוכה) מסומן
       bodies.forEach((c, i) => {
         const flag = res[i] > 0.18;
@@ -331,11 +332,11 @@ window.StamAnalyze = (function () {
       // 9 המשבצות: רק אותיות רחבות בגובה רגיל (ב׳, כ׳, מ׳, ס׳ וכדומה)
       for (const c of bodies) {
         if (c.w < bodyH * 0.75 || c.w > bodyH * 1.3) continue;
-        const g = gridOf(c, lab, W, bodyH); g.c = c; grids.push(g);
+        const g = gridOf(c, lab, W, bodyH); g.c = c; g.li = lineInfo.indexOf(L); g.bodyH = bodyH; grids.push(g);
       }
       // עובי גגות
       L.penPx = [];
-      for (const c of bodies) { if (c.w < bodyH * 0.6) continue; const t = roofThickness(c, lab, W); if (t) { thick.push(t / bodyH); if (c.w >= bodyH * 0.75) { L.penPx.push(t); penAll.push(t); } } } // רק אותיות עם גג רחב
+      for (const c of bodies) { if (c.w < bodyH * 0.6) continue; const t = roofThickness(c, lab, W); if (t) { thick.push(t / bodyH); wItems.push({ c, v: t / bodyH }); if (c.w >= bodyH * 0.75) { L.penPx.push(t); penAll.push(t); } } } // רק אותיות עם גג רחב
     }
 
     // בין שיטה לשיטה: הרווח בין סוף שורה לתחילת הבאה, ביחס לגובה השורה
@@ -348,6 +349,25 @@ window.StamAnalyze = (function () {
       const gap = (B.fit.a + B.fit.b * xm) - (A.fit.a + A.fit.b * xm + A.bodyH);
       if (gap > 0 && gap < bh * 4) lgRatios.push(gap / bh);
     }
+    // בין שיטה לשיטה מול החלל, על כל אות: הרווח עד השורה הבאה צריך להכיל את החלל של האות 3 פעמים (1:3).
+    // 1:2 נותן כתב "בהתפזרות", 1:4 כתב "נמלים". אות שהרווח מכיל פחות מ־2.8 מהחלל שלה מסומנת
+    const ratioItems = [];
+    for (const g of grids) {
+      if (g.gap == null) continue;
+      const inner = g.gap * g.bodyH; if (inner < 2) continue;
+      const L = lineInfo[g.li], N = lineInfo[g.li + 1], P = lineInfo[g.li - 1], cx = g.c.cx;
+      let sp = N ? (N.fit.a + N.fit.b * cx) - g.c.y1 : null;
+      if ((sp == null || sp <= 0 || sp > g.bodyH * 2.2) && P && P.sfit) sp = g.c.bt - (P.sfit.a + P.sfit.b * cx);
+      if (sp == null || sp <= 0 || sp > g.bodyH * 2.2) continue;
+      ratioItems.push({ c: g.c, v: sp / inner });
+    }
+    const ratioMed = median(ratioItems.map(x => x.v));
+    const ratioFrac = ratioItems.length ? ratioItems.filter(x => x.v < 2.8).length / ratioItems.length : 0;
+    const q25 = a => { const t = [...a].sort((x, y) => x - y); return t[Math.floor(t.length * 0.25)] || 0; };
+    if (ratioItems.length >= 5) ratioItems.filter(x => x.v < 2.8).forEach(x => marks.push({ type: 'ratio', c: x.c, v: x.v }));
+    // עובי הגג של כל אות מול השאר: אות שהגג שלה עבה או דק ביותר מ־35% מסומנת
+    const wMed = median(wItems.map(x => x.v));
+    if (wItems.length >= 10) wItems.filter(x => Math.abs(x.v / wMed - 1) > 0.35).forEach(x => marks.push({ type: 'weight', c: x.c, thick: x.v > wMed }));
     // שורה שדילגו עליה בכוונה (רווח של פרשה, או שורה ריקה בין קבוצות) לא נחשבת לרווח לא אחיד
     if (lgRatios.length >= 3) { const m = median(lgRatios); for (let i = lgRatios.length - 1; i >= 0; i--) if (lgRatios[i] > m * 1.8) lgRatios.splice(i, 1); }
 
@@ -421,6 +441,8 @@ window.StamAnalyze = (function () {
       s_linegap: Math.round(clamp(100 - Math.max(0, Math.abs(lgMed - 1) - 0.12) * 150 - Math.max(0, lgCv - 0.1) * 150)),
       s_weight: Math.round(clamp(100 - Math.max(0, cvThick - 0.18 - small * 0.008) * 220))
     };
+    // 1:3 בין החלל לרווח שבין השורות (לפי הממוצע של כל האותיות, כי אות בודדת רועשת בצילום)
+    if (ratioItems.length >= 5 && scores.s_linegap != null) scores.s_linegap = Math.round(clamp(scores.s_linegap - Math.max(0, 2.85 - ratioMed) * 100 - Math.max(0, ratioMed - 3.8) * 60));
     if (!lgRatios.length) delete scores.s_linegap; // שורה אחת: אין רווח בין שורות למדוד
     // כשיש מעט אותיות (צילום של תרגיל קצר) לא נותנים ציון שאין לו מספיק נתונים
     if (allGapsN.length < 12) delete scores.s_spacing;
@@ -430,48 +452,68 @@ window.StamAnalyze = (function () {
     const total = Math.round(mean(Object.values(scores)));
     if (gridScore != null && gridScore >= 95) weak = []; // האותיות יושבות על המשבצות: אין אותיות "רחוקות מהלוח" להראות
     // כשהמדד יוצא 95 ומעלה, הסימונים שלו הם שונות טבעית של הכתב ולא טעות, אז לא מסמנים אותם
-    const MK = { gap: 's_spacing', seat: 's_seats', height: 's_height', grid: 's_grid' };
+    const MK = { gap: 's_spacing', seat: 's_seats', height: 's_height', grid: 's_grid', ratio: 's_linegap', weight: 's_weight' };
     for (let i = marks.length - 1; i >= 0; i--) { const k = MK[marks[i].type]; if (k && (scores[k] == null || scores[k] >= 95)) marks.splice(i, 1); }
     const facts = {
       lines: lineInfo.length, letters: letterCount, cvGap, lowFrac, lowCount: lowFlags.filter(Boolean).length,
-      pen: penInfo, coreMed, roof, seat, seatMarks: marks.filter(m => m.type === 'seat').length, lgMed, lgCv, cvThick, touching, gapMarks: marks.filter(m => m.type === 'gap').length,
+      pen: penInfo, coreMed, ratio: ratioItems.length >= 5 ? ratioMed : null, ratioFrac, ratioQ25: q25(ratioItems.map(x => x.v)), ratioN: ratioItems.length, ratioLow: marks.filter(m => m.type === 'ratio').length, weightMarks: marks.filter(m => m.type === 'weight').length, roof, seat, seatMarks: marks.filter(m => m.type === 'seat').length, lgMed, lgCv, cvThick, touching, gapMarks: marks.filter(m => m.type === 'gap').length,
       gridN: grids.length, gridW: gw / G.w * 3, gridRoof: gr ? gr * 3.1 : null, gridGap: gg ? gg / G.gap * 1.05 : null, gridMarks: marks.filter(m => m.type === 'grid').length
     };
 
-    // ציור הסימונים
-    const out = document.createElement('canvas'); out.width = W; out.height = H;
-    const o = out.getContext('2d'); o.drawImage(img, crop.x, crop.y, crop.w, crop.h, 0, 0, W, H);
-    o.lineWidth = Math.max(2, Math.round(coreMed / 14));
-    for (const L of lineInfo) { // קו הגגות
-      o.strokeStyle = 'rgba(33,173,173,.75)'; o.setLineDash([coreMed / 3, coreMed / 5]);
-      const xs = L.items.map(i => i.cx); const xa = Math.min(...xs), xb = Math.max(...xs);
-      o.beginPath(); o.moveTo(xa, L.fit.a + L.fit.b * xa); o.lineTo(xb, L.fit.a + L.fit.b * xb); o.stroke();
-      if (L.sfit) { // קו המושבים
-        o.strokeStyle = 'rgba(28,126,214,.7)';
-        o.beginPath(); o.moveTo(xa, L.sfit.a + L.sfit.b * xa); o.lineTo(xb, L.sfit.a + L.sfit.b * xb); o.stroke();
+    // ציור הסימונים: תמונה אחת עם הכל, ותמונה נפרדת לכל מדד שיש בו הערה, עם הסימונים שלו בלבד
+    const draw = (types, opt) => {
+      opt = opt || {};
+      const out = document.createElement('canvas'); out.width = W; out.height = H;
+      const o = out.getContext('2d'); o.drawImage(img, crop.x, crop.y, crop.w, crop.h, 0, 0, W, H);
+      if (opt.dim) { o.fillStyle = 'rgba(255,255,255,.35)'; o.fillRect(0, 0, W, H); }
+      o.lineWidth = Math.max(2, Math.round(coreMed / 14));
+      for (const L of lineInfo) {
+        const xs = L.items.map(i => i.cx); const xa = Math.min(...xs), xb = Math.max(...xs);
+        o.setLineDash([coreMed / 3, coreMed / 5]);
+        if (opt.roof !== false) { o.strokeStyle = 'rgba(33,173,173,.75)'; o.beginPath(); o.moveTo(xa, L.fit.a + L.fit.b * xa); o.lineTo(xb, L.fit.a + L.fit.b * xb); o.stroke(); }
+        if (L.sfit && opt.seat !== false) { o.strokeStyle = 'rgba(28,126,214,.7)'; o.beginPath(); o.moveTo(xa, L.sfit.a + L.sfit.b * xa); o.lineTo(xb, L.sfit.a + L.sfit.b * xb); o.stroke(); }
       }
-    }
-    o.setLineDash([]);
-    const box = (c, col) => { o.strokeStyle = col; o.strokeRect(c.x0 - 3, c.y0 - 3, c.w + 6, c.h + 6); };
-    for (const m of marks) {
-      if (m.type === 'height') box(m.c, '#E8590C');
-      if (m.type === 'seat') { o.save(); o.strokeStyle = '#1C7ED6'; o.lineWidth *= 1.5; o.beginPath(); o.moveTo(m.c.x0, m.c.y1 + 4); o.lineTo(m.c.x1, m.c.y1 + 4); o.stroke(); o.restore(); }
-      if (m.type === 'gap') { o.fillStyle = 'rgba(250,176,5,.45)'; const x0 = Math.min(m.a.x0, m.b.x1), x1 = Math.max(m.a.x0, m.b.x1); o.fillRect(x0 - 2, Math.min(m.a.y0, m.b.y0), Math.max(4, x1 - x0 + 4), Math.max(m.a.y1, m.b.y1) - Math.min(m.a.y0, m.b.y0)); }
-      if (m.type === 'touch') { o.strokeStyle = '#E03131'; o.lineWidth *= 1.6; o.beginPath(); o.arc((m.a.x0 + m.b.x1) / 2, (m.a.cy + m.b.cy) / 2, coreMed * 0.7, 0, Math.PI * 2); o.stroke(); o.lineWidth /= 1.6; }
-      if (m.type === 'grid') { // 9 משבצות סגולות על האות
-        const c = m.c, x0 = c.x0, y0 = c.bt, w = c.w, hh = c.y1 - c.bt + 1;
-        o.save(); o.strokeStyle = 'rgba(132,94,247,.85)'; o.lineWidth = Math.max(1.5, o.lineWidth * 0.6);
-        o.strokeRect(x0, y0, w, hh);
-        for (let k = 1; k < 3; k++) { o.beginPath(); o.moveTo(x0 + w * k / 3, y0); o.lineTo(x0 + w * k / 3, y0 + hh); o.moveTo(x0, y0 + hh * k / 3); o.lineTo(x0 + w, y0 + hh * k / 3); o.stroke(); }
-        o.restore();
+      o.setLineDash([]);
+      const box = (c, col) => { o.strokeStyle = col; o.strokeRect(c.x0 - 3, c.y0 - 3, c.w + 6, c.h + 6); };
+      const label = (c, text, col) => { const fs = Math.max(12, Math.round(coreMed * 0.42)); o.font = `bold ${fs}px Arial, sans-serif`; o.textAlign = 'center'; o.lineWidth = Math.max(3, fs / 4); o.strokeStyle = '#fff'; o.strokeText(text, c.cx, c.y0 - 6); o.fillStyle = col; o.fillText(text, c.cx, c.y0 - 6); o.lineWidth = Math.max(2, Math.round(coreMed / 14)); };
+      for (const m of marks) {
+        if (!types.includes(m.type)) continue;
+        if (m.type === 'height') box(m.c, '#E8590C');
+        if (m.type === 'seat') { o.save(); o.strokeStyle = '#1C7ED6'; o.lineWidth *= 1.5; o.beginPath(); o.moveTo(m.c.x0, m.c.y1 + 4); o.lineTo(m.c.x1, m.c.y1 + 4); o.stroke(); o.restore(); if (opt.big) box(m.c, '#1C7ED6'); }
+        if (m.type === 'gap') { o.fillStyle = 'rgba(250,176,5,.45)'; const x0 = Math.min(m.a.x0, m.b.x1), x1 = Math.max(m.a.x0, m.b.x1); o.fillRect(x0 - 2, Math.min(m.a.y0, m.b.y0), Math.max(4, x1 - x0 + 4), Math.max(m.a.y1, m.b.y1) - Math.min(m.a.y0, m.b.y0)); }
+        if (m.type === 'touch') { o.strokeStyle = '#E03131'; o.lineWidth *= 1.6; o.beginPath(); o.arc((m.a.x0 + m.b.x1) / 2, (m.a.cy + m.b.cy) / 2, coreMed * 0.7, 0, Math.PI * 2); o.stroke(); o.lineWidth /= 1.6; }
+        if (m.type === 'grid') {
+          const c = m.c, x0 = c.x0, y0 = c.bt, w = c.w, hh = c.y1 - c.bt + 1;
+          o.save(); o.strokeStyle = 'rgba(132,94,247,.85)'; o.lineWidth = Math.max(1.5, o.lineWidth * 0.6);
+          o.strokeRect(x0, y0, w, hh);
+          for (let k = 1; k < 3; k++) { o.beginPath(); o.moveTo(x0 + w * k / 3, y0); o.lineTo(x0 + w * k / 3, y0 + hh); o.moveTo(x0, y0 + hh * k / 3); o.lineTo(x0 + w, y0 + hh * k / 3); o.stroke(); }
+          o.restore();
+        }
+        if (m.type === 'touch1') { o.strokeStyle = '#E03131'; o.lineWidth *= 1.6; box(m.c, '#E03131'); o.lineWidth /= 1.6; }
+        if (m.type === 'ratio') { box(m.c, '#D6336C'); if (opt.big) label(m.c, (Math.round(m.v * 10) / 10).toFixed(1), '#D6336C'); }
+        if (m.type === 'weight') box(m.c, m.thick ? '#5C2D91' : '#0CA678');
       }
-      if (m.type === 'touch1') { o.strokeStyle = '#E03131'; o.lineWidth *= 1.6; box(m.c, '#E03131'); o.lineWidth /= 1.6; }
-    }
-    const thumb = document.createElement('canvas');
-    const ts = Math.min(1, 900 / Math.max(W, H)); thumb.width = Math.round(W * ts); thumb.height = Math.round(H * ts);
-    thumb.getContext('2d').drawImage(out, 0, 0, thumb.width, thumb.height);
+      const k = Math.min(1, (opt.size || 900) / Math.max(W, H));
+      const t = document.createElement('canvas'); t.width = Math.round(W * k); t.height = Math.round(H * k);
+      t.getContext('2d').drawImage(out, 0, 0, t.width, t.height);
+      return t.toDataURL('image/jpeg', opt.size ? 0.72 : 0.62);
+    };
+    const image = draw(['height', 'seat', 'gap', 'touch', 'grid', 'touch1', 'ratio', 'weight']);
+    // תמונה לכל מדד עם הערה (ציון מתחת ל־95), רק עם הסימונים של אותו מדד, ובגודל שאפשר להגדיל בו
+    const PER = {
+      s_spacing: [['gap'], { roof: false, seat: false }],
+      s_height: [['height'], { seat: false }],
+      s_lines: [['height'], { seat: false }],
+      s_seats: [['seat'], { roof: false }],
+      s_linegap: [['ratio'], {}],
+      s_weight: [['weight'], { roof: false, seat: false }],
+      s_grid: [['grid'], { roof: false, seat: false }]
+    };
+    const images = {};
+    for (const [k, [types, opt]] of Object.entries(PER)) if (scores[k] != null && scores[k] < 95) images[k] = draw(types, { ...opt, big: true, dim: true, size: 1500 });
+    if (touching) images.touching = draw(['touch', 'touch1'], { roof: false, seat: false, big: true, dim: true, size: 1500 });
 
-    return { scores, total, facts, weak, image: thumb.toDataURL('image/jpeg', 0.62) };
+    return { scores, total, facts, weak, image, images };
   }
 
   // מה כל מדד אומר, ואיזה כלל מהחומרים קשור אליו
@@ -480,8 +522,8 @@ window.StamAnalyze = (function () {
     s_height: { label: 'גובה אחיד', rules: ['r9', 'r60'], tip: f => `${f.lowCount} אותיות יוצאות מקו הגגות או לא מגיעות לקו המושב. הן מסומנות בכתום.` },
     s_seats: { label: 'ישרות המושבים', rules: ['r30', 'r31'], tip: f => `המושבים סוטים מקו ישר בממוצע ${Math.round(f.seat * 100)}% מגובה האות. הקו הכחול הוא קו המושבים, ו־${f.seatMarks} מושבים שבורחים ממנו מסומנים בקו כחול מתחתם.` },
     s_lines: { label: 'שורות ישרות', rules: ['r18', 'r22'], tip: f => `הגגות סוטים מקו ישר בממוצע ${Math.round(f.roof * 100)}% מגובה השורה. הקו המקווקו מראה את הכיוון.` },
-    s_linegap: { label: 'בין שיטה לשיטה', rules: ['r1'], tip: f => `הרווח בין השורות הוא ${f.lgMed.toFixed(2)} מגובה השורה (הכלל: כמלא שיטה, כלומר 1).${f.lgCv > 0.15 ? ' וגם הוא לא אחיד בין השורות.' : ''}` },
-    s_weight: { label: 'משקלים אחידים', rules: ['r7', 'r8'], tip: f => `עובי הגגות משתנה בין האותיות (שונות ${Math.round(f.cvThick * 100)}%).` },
+    s_linegap: { label: 'בין שיטה לשיטה', rules: ['r1'], tip: f => (f.ratio ? `החלל של האותיות נכנס ${(Math.round(f.ratio * 10) / 10).toFixed(1)} פעמים ברווח שבין השורות (צריך 3, כלומר 1:3).${f.ratioLow ? ` ${f.ratioLow} אותיות שהרווח שלהן מכיל פחות מ־2.8 מהחלל מסומנות בוורוד, עם המספר שלהן.` : ''} ` : '') + `הרווח בין השורות הוא ${f.lgMed.toFixed(2)} מגובה השורה (הכלל: כמלא שיטה, כלומר 1).${f.lgCv > 0.15 ? ' וגם הוא לא אחיד בין השורות.' : ''}` },
+    s_weight: { label: 'משקלים אחידים', rules: ['r7', 'r8'], tip: f => `עובי הגגות משתנה בין האותיות (שונות ${Math.round(f.cvThick * 100)}%).${f.weightMarks ? ` ${f.weightMarks} אותיות שהגג שלהן שונה מהשאר מסומנות: סגול לגג עבה מדי, ירוק לגג דק מדי.` : ''}` },
     s_grid: { label: '9 המשבצות', rules: ['r66', 'r67'], tip: f => {
       const n = v => (Math.round(v * 10) / 10).toLocaleString('he-IL');
       const parts = [`מדדתי ${f.gridN} אותיות רחבות. הרוחב שלהן ${n(f.gridW)} ע״ק (בלוח 3)`];
