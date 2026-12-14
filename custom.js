@@ -52,13 +52,18 @@ window.STAM_YANKI = {
 
   s_seats: [{ k: 'seat', y: 0.047, l: 'סטייה מקו המושבים (מגובה השורה)', f: v => Math.round(v * 1000) / 10 + '%' }],
 
+  s_inner: [{ k: 'det.inner', y: 0.33, l: 'החלל בתוך האות (ע״ק)', f: v => (Math.round(v * 30) / 10).toFixed(1) }],
+  s_roofw: [{ k: 'det.roofW', y: 0.335, l: 'עובי הגג (מגובה האות)', f: v => Math.round(v * 100) + '%' }],
+  s_contrast: [{ k: 'det.contrast', y: 3.3, l: 'כמה הגג עבה מהדופן', f: v => 'פי ' + (Math.round(v * 10) / 10).toFixed(1) }],
+  s_roofeven: [{ k: 'det.roofEven', y: 0.44, l: 'שינוי בעובי לאורך הגג', f: v => Math.round(v * 100) + '%' }],
+  s_ratio13: [{ k: 'ratio', y: 2.995, l: 'כמה פעמים החלל נכנס ברווח שבין השורות', f: v => (Math.round(v * 10) / 10).toFixed(1) }],
   s_grid: [{ k: 'gridW', y: 3.063, l: 'רוחב האותיות הרחבות (ע״ק)', f: v => (Math.round(v * 10) / 10).toFixed(1) }, { k: 'gridGap', y: 1.111, l: 'החלל בתוך האות (ע״ק)', f: v => (Math.round(v * 10) / 10).toFixed(1) }, { k: 'gridRoof', y: 1.033, l: 'עובי הגג (ע״ק)', f: v => (Math.round(v * 10) / 10).toFixed(1) }]
 
 };
 
 window.StamVsYanki = (h, r, labels) => {
 
-  const Y = window.STAM_YANKI, f = r.facts || {};
+  const Y = window.STAM_YANKI, f0 = r.facts || {}, f = { ...f0 }; if (f0.det) for (const [k, v] of Object.entries(f0.det)) f['det.' + k] = v;
 
   const weak = Object.entries(r.scores || {}).filter(([k, v]) => v != null && v < 100 && Y[k]).sort((a, b) => a[1] - b[1]).slice(0, 3);
 
@@ -80,7 +85,7 @@ window.StamVsYanki = (h, r, labels) => {
 
   return `<section class="card set"><h2 style="margin:0 0 4px">מול יענקי שוורץ</h2>
 
-    <p class="muted" style="margin:0 0 12px;font-size:15px">שלושת המדדים החלשים שלך בצילום הזה, ומה נמדד אצל יענקי באותו מדד. יענקי מקבל 100 בכולם.</p>
+    <p class="muted" style="margin:0 0 12px;font-size:15px">שלושת המדדים החלשים שלך בצילום הזה, ומה נמדד אצל יענקי באותו מדד. יענקי מקבל 100 בכולם, והציון הכללי שלו 100.</p>
 
     <div class="vs">${rows}</div></section>`;
 
@@ -271,7 +276,7 @@ window.StamVsYanki = (h, r, labels) => {
 (function () {
   let state = { busy: false, result: null, error: '' };
   const A = window.StamAnalyze;
-  const KEYS = ['s_spacing', 's_height', 's_lines', 's_seats', 's_linegap', 's_weight', 's_grid'];
+  const KEYS = ['s_spacing', 's_height', 's_lines', 's_seats', 's_linegap', 's_weight', 's_grid', 's_inner', 's_roofw', 's_contrast', 's_roofeven', 's_ratio13'];
   const has = v => v !== '' && v != null;
   const iso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   const color = s => s >= 80 ? 'var(--c-green)' : s >= 60 ? 'var(--c-yellow)' : 'var(--c-red)';
@@ -330,6 +335,7 @@ window.StamVsYanki = (h, r, labels) => {
       const imp = improveList(h, r.scores, r.facts, KEYS.length, focusKeys());
       body = `<section class="card set">
           <div style="display:flex;align-items:baseline;gap:10px"><b style="font-size:48px;line-height:1;color:${color(r.total)}">${r.total}</b><span>ציון כללי מתוך 100</span></div>
+          <p class="muted" style="margin:6px 0 10px;font-size:15px">רמת מומחה: הסופר יענקי שוורץ מקבל 100. הציון הכללי מחמיר, כי כל הפרטים צריכים להתקיים יחד. כל פרט שחסר מוריד את הכל.</p>
           <p class="muted" style="margin:6px 0 0">זיהיתי ${r.facts.lines} שורות ובערך ${r.facts.letters} אותיות.${r.facts.pen && r.facts.pen.line != null ? ` עובי קולמוס בשורה: <b>${(Math.round(r.facts.pen.line * 10) / 10).toLocaleString('he-IL')}</b>.` : ''}</p>
           ${r.facts.pen && r.facts.pen.line != null && window.StamPenTarget && window.StamPenTarget.get(h) != null ? `<p style="margin:4px 0 0;font-size:15px">${window.StamPenTarget.html(h, r.facts.pen.line)}</p>` : ''}
           ${KEYS.filter(k => has(r.scores[k])).map(k => bar(A.METRICS[k].label, r.scores[k])).join('')}
@@ -339,7 +345,7 @@ window.StamVsYanki = (h, r, labels) => {
         <section class="section"><div class="section__head"><h2>${DA ? 'מה לתקן בתרגיל' : 'הכי חשוב לשפר'}</h2></div>
           ${imp.length ? window.StamStep(h, 'check', imp, (x, i) => `<div class="card set" style="margin:0">
             <b style="font-size:18px">${i + 1}. ${x.label} <span style="color:${color(x.s)}">(${x.s})</span></b>
-            <a href="#/t/areas/a-${({ s_spacing: 'spacing', s_height: 'height', s_lines: 'lines', s_linegap: 'linegap', s_weight: 'weight', s_grid: 'shape', s_seats: 'seats' })[x.k]}" style="font-size:15px;display:inline-block;margin-top:4px">ההתקדמות שלך בתחום הזה</a>
+            <a href="#/t/areas/a-${({ s_spacing: 'spacing', s_height: 'height', s_lines: 'lines', s_linegap: 'linegap', s_weight: 'weight', s_grid: 'shape', s_seats: 'seats', s_inner: 'shape', s_roofw: 'roofs', s_contrast: 'strokes', s_roofeven: 'weight', s_ratio13: 'linegap' })[x.k]}" style="font-size:15px;display:inline-block;margin-top:4px">ההתקדמות שלך בתחום הזה</a>
             <p style="margin:6px 0 10px">${h.esc(x.tip)}</p>
             ${window.StamMarks(h, r, x.k)}
             <div class="list">${x.rules.map(rr => `<a class="item" href="#/t/rules/${h.esc(rr.id)}"><span class="item__main"><b>${h.esc(rr.title)}</b><small>${h.esc(rr.text || '')}</small></span></a>`).join('')}</div>
