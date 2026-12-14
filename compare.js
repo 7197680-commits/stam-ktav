@@ -379,5 +379,5 @@ window.StamCompare = (function () {
     };
   }
 
-  return { compare, autoCompare, LABELS, ZONE_LABELS: [].concat(...ZR.map(r => ZC.map(c => r.slice(1) + ', ' + c.slice(1)))).concat(['מתחת לשורה']) };
+  return { compare, autoCompare, LABELS, _i: { ref, frame, features, zones, gapsFrom, score, finish, OVER }, ZONE_LABELS: [].concat(...ZR.map(r => ZC.map(c => r.slice(1) + ', ' + c.slice(1)))).concat(['מתחת לשורה']) };
 })();

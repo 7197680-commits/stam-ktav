@@ -643,5 +643,5 @@ window.StamAnalyze = (function () {
     return q(b) > q(a) ? b : a;
   }
 
-  return { analyze, METRICS };
+  return { analyze, METRICS, findParchment };
 })();

@@ -303,6 +303,8 @@
           { id: 's_stroke', label: 'עובי הקווים הדקים מול הלוח (ציון)', type: 'number' },
           { id: 's_sharp', label: 'חדות סוף הירך מול הלוח (ציון)', type: 'number' },
           { id: 's_tagin', label: 'תגין מול הלוח (ציון)', type: 'number' },
+          { id: 'count', label: 'כמה אותיות נבדקו יחד', type: 'number' },
+          { id: 'src', label: 'מאיפה', type: 'text' },
           { id: 'photo', label: 'צילום של מה שכתבתי', type: 'photo' },
           { id: 'notes', label: 'מה למדתי', type: 'longtext' }
         ]
@@ -344,6 +346,8 @@
           { id: 's_contrast', label: 'גג עבה, דפנות דקות', type: 'number' },
           { id: 's_roofeven', label: 'גג אחיד לכל אורכו', type: 'number' },
           { id: 's_ratio13', label: 'החלל מול הרווח בין השורות (1:3)', type: 'number' },
+          { id: 's_letters', label: 'כל האותיות מול יענקי', type: 'number' },
+          { id: 'n_letters', label: 'כמה אותיות נבדקו', type: 'number' },
           { id: 'touching', label: 'מקומות שנראים נוגעים', type: 'number' },
           { id: 'top1', label: 'הכי חשוב לשפר', type: 'text' },
           { id: 'summary', label: 'סיכום', type: 'longtext' },

@@ -360,6 +360,7 @@ window.StamVsYanki = (h, r, labels) => {
               ${c.gaps && c.gaps[0] ? `<p style="margin:8px 0 0"><b>הכי חשוב לתקן: </b>${h.esc(c.gaps[0].text)}</p>` : ''}
               <a href="#/x/compare?letter=${encodeURIComponent(c.letter)}" style="display:inline-block;margin-top:6px;font-size:15px">לתרגל את ה${h.esc(c.letter)}׳ מול הלוח</a>
             </div>`).join('')}</section>` : ''}
+        ${alHtml(h, r)}
         ${window.StamVsYanki(h, r, Object.fromEntries(Object.entries(A.METRICS).map(([k, m]) => [k, m.label])))}
 
         <section class="card set"><h3 style="margin-top:0">הצילום עם הסימונים</h3>
@@ -378,7 +379,7 @@ window.StamVsYanki = (h, r, labels) => {
         </section>
         ${state.error ? `<section class="card set" style="border:2px solid var(--c-red)"><b>${h.esc(state.error)}</b></section>` : ''}
         ${h.pickPhoto('data-check-file', 'צילום במצלמה')}
-        <p class="muted" style="font-size:14px;margin:12px 0 0">המדידה נעשית בתוך הטלפון, בלי אינטרנט. היא בודקת אחידות, מרווחים, גובה, ישרות, עובי, ו־9 המשבצות של האותיות הרחבות. היא לא מזהה אותיות ולא בודקת כשרות.</p>`;
+        <p class="muted" style="font-size:14px;margin:12px 0 0">המדידה נעשית בתוך הטלפון, בלי אינטרנט. היא בודקת אחידות, מרווחים, גובה, ישרות ועובי, ואחר כך כל אות במזוזה, אחת אחת, על 9 המשבצות שלה מול הכתב של יענקי שוורץ. היא לא בודקת כשרות.</p>`;
     }
     const drillCard = DA || DR ? `<section class="card set" style="border:2px solid var(--accent)">
         <small class="muted">בודקים את התרגיל</small>
@@ -400,10 +401,12 @@ window.StamVsYanki = (h, r, labels) => {
     state = { busy: true, result: null, error: '' }; h.render();
     await new Promise(res => setTimeout(res, 30));
     window.StamStepReset('check');
-    try { state = { busy: false, result: await A.analyze(inp.files[0], drill.area || drill.rule ? { single: true } : undefined), error: '' }; }
+    const file = inp.files[0];
+    try { state = { busy: false, result: await A.analyze(file, drill.area || drill.rule ? { single: true } : undefined), error: '' }; }
     catch (err) { state = { busy: false, result: null, error: err.message || 'המדידה נכשלה' }; }
+    alOpen = ''; alInst = -1;
     h.render();
-    if (state.result) weakCompare(state.result);
+    if (state.result) { const r = state.result; await weakCompare(r); allLetters(r, file); }
   });
 
   // חוות דעת של קלוד על כל המזוזה
@@ -439,11 +442,99 @@ window.StamVsYanki = (h, r, labels) => {
     r.weakCmp = out.sort((a, b) => a.match - b.match); LazyApp.helpers.render();
   }
 
+  // כל האותיות, אחת אחת: כל אות מזוהה לפי המקום שלה בנוסח, ומונחת על 9 המשבצות שלה מול הכתב של יענקי
+  let alOpen = '', alInst = -1;
+  const ORDER = 'אבגדהוזחטיכךלמםנןסעפףצץקרשת';
+  const LEGS = 'דהחתרזךןףץק';
+  async function allLetters(r, file) {
+    if (!window.StamLetters || !file) return;
+    r.al = { busy: true, msg: 'מתחיל לבדוק את האותיות', p: 1 }; if (state.result === r) LazyApp.helpers.render();
+    try {
+      const res = await window.StamLetters.run(file, (t, p) => {
+        r.al.msg = t; r.al.p = p;
+        const m = document.querySelector('[data-al-msg]'), b = document.querySelector('[data-al-bar]');
+        if (m) m.textContent = t; if (b) b.style.width = p + '%';
+      });
+      r.al = res.found ? res : { error: 'לא מצאתי בצילום אותיות שאפשר לזהות בוודאות.' };
+    } catch (err) { r.al = { error: err.message || 'הבדיקה נכשלה' }; }
+    if (state.result === r) LazyApp.helpers.render();
+  }
+  const ecol = s => s >= 80 ? 'var(--c-green)' : s >= 50 ? 'var(--c-yellow)' : 'var(--c-red)';
+  const glyph = "font-family:'Frank Ruhl Libre','David',serif";
+  function alHtml(h, r) {
+    const a = r.al; if (!a) return '';
+    const head = `<div class="section__head"><h2>כל האותיות, אחת אחת</h2></div>`;
+    if (a.busy) return `<section class="section">${head}<div class="card set"><b data-al-msg>${h.esc(a.msg || '')}</b>
+      <div style="height:10px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:10px"><div data-al-bar style="height:100%;width:${a.p || 0}%;background:var(--accent);border-radius:99px;transition:width .3s"></div></div>
+      <p class="muted" style="margin:8px 0 0;font-size:14px">כל אות נמצאת לבד, מזוהה לפי המקום שלה בנוסח המזוזה, ומונחת על 9 המשבצות שלה. זה לוקח עד דקה.</p></div></section>`;
+    if (a.error) return `<section class="section">${head}<div class="card set"><b>לא הצלחתי לבדוק את האותיות אחת אחת</b><p class="muted" style="margin:4px 0 0">${h.esc(a.error)}</p></div></section>`;
+    const L = a.letters, S = window.StamLetters;
+    const tiles = L.slice().sort((p, q) => ORDER.indexOf(p.ch) - ORDER.indexOf(q.ch)).map(l => `<button data-al-letter="${h.esc(l.ch)}" style="display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 4px;border-radius:12px;cursor:pointer;font:inherit;color:inherit;background:${l.ch === alOpen ? 'color-mix(in srgb, var(--accent) 14%, transparent)' : 'transparent'};border:${l.ch === alOpen ? '2px solid var(--accent)' : '1px solid var(--line)'}">
+        <span style="font-size:28px;line-height:1.1;${glyph}">${h.esc(l.ch)}</span><b style="color:${ecol(l.score)};font-size:16px">${l.score}</b><small class="muted" style="font-size:12px">${l.n} בדף</small></button>`).join('');
+    const open = L.find(l => l.ch === alOpen);
+    let panel = '';
+    if (open) {
+      const bad = open.parts.filter(p => p.s < 100).sort((p, q) => p.s - q.s);
+      const it = alInst >= 0 ? open.list[alInst] : null;
+      const im = it ? S.render(a, it) : null;
+      panel = `<div class="card set" style="border:2px solid var(--accent)">
+        <div style="display:flex;align-items:center;gap:14px"><span style="font-size:52px;line-height:1;${glyph}">${h.esc(open.ch)}</span>
+          <div><b style="font-size:36px;line-height:1;color:${ecol(open.score)}">${open.score}</b> <span>מול יענקי</span><br><span class="muted" style="font-size:15px">${open.n} אותיות ${h.esc(open.ch)}׳ בדף</span></div></div>
+        ${bad.length ? `<div style="margin-top:10px">${bad.map(p => `<p style="margin:6px 0"><b>${h.esc(p.label)} (${p.s}):</b> ${h.esc(S.describe(p))}</p>`).join('')}</div>` : `<p style="margin:10px 0 0">כל הפרטים של ה${h.esc(open.ch)}׳ בטווח של יענקי.</p>`}
+        <p class="muted" style="margin:12px 0 6px;font-size:15px">הכי רחוקות מיענקי קודם. לחיצה מראה את האות על 9 המשבצות:</p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">${open.list.slice(0, 24).map((x, i) => `<button data-al-inst="${i}" style="display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px;border-radius:10px;cursor:pointer;font:inherit;color:inherit;background:transparent;border:${i === alInst ? '2px solid var(--accent)' : '1px solid var(--line)'}">
+            <img src="${S.thumb(a, x)}" alt="${h.esc(x.ch)} במילה ${h.esc(x.word || '')}" style="height:56px;border-radius:6px"><b style="color:${ecol(x.score)};font-size:14px">${x.score}</b></button>`).join('')}</div>
+        ${open.n > 24 ? `<p class="muted" style="font-size:14px;margin:6px 0 0">ועוד ${open.n - 24} אותיות ${h.esc(open.ch)}׳ שנבדקו, קרובות יותר ליענקי.</p>` : ''}
+        ${it ? `<div style="margin-top:12px"><b>${it.word ? `במילה "${h.esc(it.word)}", ` : ''}שורה ${it.line} · ${it.score} מול יענקי</b>
+          <img src="${im.summaryImg}" data-zoom alt="האות מהדף מול הלוח" style="width:100%;border-radius:12px;border:1px solid var(--line);margin-top:8px;cursor:zoom-in">
+          ${it.parts.filter(p => p.s < 100).sort((p, q) => p.s - q.s).slice(0, 3).map(p => `<p style="margin:6px 0 0">${h.esc(S.describe(p))}</p>`).join('')}
+          ${it.gaps[0] ? `<p class="muted" style="margin:6px 0 0">מול הלוח: ${h.esc(it.gaps[0].text)}</p>` : ''}</div>` : ''}
+        <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:12px;font-size:15px"><a href="#/x/compare?letter=${encodeURIComponent('l-' + open.ch)}">לתרגל את ה${h.esc(open.ch)}׳ מול הלוח</a><a href="#/t/letters/${encodeURIComponent('l-' + open.ch)}">המעקב של ה${h.esc(open.ch)}׳</a></div>
+      </div>`;
+    }
+    return `<section class="section">${head}<div class="card set">
+        <div style="display:flex;align-items:baseline;gap:10px"><b style="font-size:48px;line-height:1;color:${ecol(a.score)}">${a.score}</b><span>כל האותיות מול יענקי שוורץ</span></div>
+        <p style="margin:8px 0 0">בדקתי <b>${a.found}</b> אותיות${a.mezuzah ? ' מתוך 713 שבמזוזה' : ''}. ${a.mezuzah ? 'כל אות זוהתה לפי המקום שלה בנוסח' : 'כל אות זוהתה לפי הצורה שלה'}, והונחה על 9 המשבצות שלה בדיוק של פיקסל אחד בלוח (חלק 14 מעובי הקולמוס). כל אות נמדדת מול הכתב של יענקי באותה אות: צורה, עובי הגג, עובי המושב, גובה החלל, רוחב ועובי הדפנות.</p>
+        ${a.mezuzah && a.found < 713 ? `<p class="muted" style="margin:6px 0 0;font-size:15px">${713 - a.found} אותיות לא נבדקו: נוגעות זו בזו, שבורות בצילום, או מחוץ לתמונה.</p>` : ''}
+        ${a.small ? `<p style="margin:8px 0 0;padding:10px 12px;border-radius:12px;background:color-mix(in srgb, var(--c-yellow) 14%, transparent)">האותיות קטנות בצילום. לדיוק מלא, צלם מקרוב יותר, למשל חצי מזוזה בכל צילום.</p>` : ''}
+        <img src="${a.overview}" data-zoom alt="כל האותיות בדף, כל אחת במסגרת בצבע של הציון שלה" style="width:100%;border-radius:12px;border:1px solid var(--line);margin-top:12px;cursor:zoom-in">
+        <p class="muted" style="font-size:14px;margin:6px 0 12px">מסגרת ירוקה: כמו יענקי · צהובה: קרוב · אדומה: רחוק. לחיצה על אות מראה את כל המופעים שלה.</p>
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:6px">${tiles}</div>
+        <p class="muted" style="font-size:14px;margin:12px 0 0">בשמירת הבדיקה, כל אות נכנסת למעקב של האות שלה, כאילו בדקת אותה לבד.</p>
+      </div>${panel}</section>`;
+  }
+
+  // שמירה: כל אות שנבדקה נכנסת כתרגול של האות שלה
+  async function saveLetters(h, r, title) {
+    const a = r.al; if (!a || !a.letters) return 0;
+    const S = window.StamLetters; let n = 0;
+    for (const l of a.letters) {
+      const id = 'l-' + l.ch; const ps = k => { const p = l.parts.find(x => x.k === k); return p ? p.s : ''; };
+      const bad = l.parts.filter(p => p.s < 100).sort((p, q) => p.s - q.s);
+      try {
+        const worst = S.render(a, l.list[0]), best = S.render(a, l.list[l.list.length - 1]);
+        await h.save('practices', { when: iso(), letter: id, focus: 'צורת אות', match: l.score, count: l.n, src: title, area: LEGS.includes(l.ch) ? 'a-legs' : 'a-shape',
+          s_roof: ps('roof'), s_base: ps('base'), s_gap: ps('gap'), s_width: ps('width'), s_stroke: ps('stroke'),
+          feel: l.score >= 80 ? 'הצליח' : l.score >= 50 ? 'בסדר' : 'קשה', photo: worst.userImg,
+          notes: `מתוך ${title}: נבדקו ${l.n} אותיות ${l.ch}׳ מול הכתב של יענקי. ` + (bad.length ? 'מה לתקן: ' + bad.map((p, i) => `${i + 1}. ${S.describe(p)}`).join(' ') : 'כל הפרטים בטווח של יענקי.') });
+        if (window.StamBestOf) await window.StamBestOf(h, 'letters', id, { match: l.score, userImg: best.userImg }, p => p.letter === id);
+        n++;
+      } catch (e) { /* ממשיכים לאות הבאה */ }
+      await new Promise(res => setTimeout(res, 0));
+    }
+    return n;
+  }
+
   document.addEventListener('click', async e => {
     const h = LazyApp.helpers;
+    const al = e.target.closest('[data-al-letter]');
+    if (al) { alOpen = alOpen === al.dataset.alLetter ? '' : al.dataset.alLetter; alInst = -1; h.render(); return; }
+    const ai = e.target.closest('[data-al-inst]');
+    if (ai) { const v = Number(ai.dataset.alInst); alInst = alInst === v ? -1 : v; h.render(); return; }
     if (e.target.closest('[data-check-reset]')) { state = { busy: false, result: null, error: '' }; h.render(); return; }
     if (!e.target.closest('[data-check-save]') || !state.result) return;
     const r = state.result;
+    if (r.al && r.al.busy) { h.toast('רגע, עוד בודק את האותיות אחת אחת'); return; }
     const imp = improveList(h, r.scores, r.facts, 3, focusKeys());
     const n = (h.rows.checks || []).filter(c => !c.drill).length + 1;
     const DA = drill.area ? (h.rows.areas || []).find(a => a.id === drill.area) : null;
@@ -454,10 +545,12 @@ window.StamVsYanki = (h, r, labels) => {
       top1: imp[0] ? imp[0].label : 'הכל אחיד',
       summary: imp.map((x, i) => `${i + 1}. ${x.label} (${x.s}): ${x.tip}`).join('\n'),
       ai: r.ai && r.ai.text ? r.ai.text : '',
-      photo: r.image
+      photo: r.image,
+      ...(r.al && r.al.letters ? { s_letters: r.al.score, n_letters: r.al.found } : {})
     };
     try {
       await h.save('checks', row);
+      if (r.al && r.al.letters) { h.toast(`שומר ${r.al.letters.length} אותיות למעקב...`); await saveLetters(h, r, row.title); }
       if (window.StamSyncAreas) window.StamSyncAreas(h);
       state = { busy: false, result: null, error: '' };
       h.render(); h.toast('הבדיקה נשמרה');
@@ -656,6 +749,7 @@ window.StamVsYanki = (h, r, labels) => {
     if (!row.photo || r.match >= best) patch.photo = r.userImg;
     if (Object.keys(patch).length) { try { await h.save(table, { ...row, ...patch }); } catch (e) { /* לא קריטי */ } }
   }
+  window.StamBestOf = bestOf;
   async function run(opt) {
     const h = LazyApp.helpers;
     st.busy = true; st.error = ''; window.StamStepReset('cmp'); h.render();
